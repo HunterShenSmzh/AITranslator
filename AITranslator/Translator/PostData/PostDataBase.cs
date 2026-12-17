@@ -1,6 +1,4 @@
 ﻿using AITranslator.Translator.Models;
-using LLama.Common;
-using LLama.Sampling;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;

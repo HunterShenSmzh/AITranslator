@@ -231,7 +231,7 @@ namespace AITranslator.Translator.Translation
                     {
                         CommunicatorType.LLama => new LLamaCommunicator(),
                         CommunicatorType.OpenAI => new OpenAICommunicator(
-                            new Uri(ViewModelManager.ViewModel.Communicator.ServerURL + "/chat/completions"),
+                            ViewModelManager.ViewModel.Communicator.ServerURL,
                             ViewModelManager.ViewModel.Communicator.ApiKey,
                             ViewModelManager.ViewModel.Communicator.Model,
                             ViewModelManager.ViewModel.Communicator.ExpendedParams),

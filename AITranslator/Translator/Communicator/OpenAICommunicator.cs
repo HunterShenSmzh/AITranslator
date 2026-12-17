@@ -1,154 +1,112 @@
-﻿using AITranslator.Exceptions;
+using System.Diagnostics;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using AITranslator.Exceptions;
+using AITranslator.Translator.Models;
+using AITranslator.Translator.PostData;
 using AITranslator.View.Models;
 using Newtonsoft.Json.Linq;
-using Newtonsoft.Json;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Net;
-using System.Net.Http;
-using System.Text;
-using System.Threading.Tasks;
-using AITranslator.Translator.PostData;
-using AITranslator.Translator.Models;
-using System.Diagnostics;
 
-namespace AITranslator.Translator.Communicator
+namespace AITranslator.Translator.Communicator;
+
+internal class OpenAICommunicator : ICommunicator
 {
-    internal class OpenAICommunicator : ICommunicator
+    private const int MaxAttempts = 3;
+    private readonly HttpClient _client;
+    private readonly Uri _endpoint;
+    private readonly string _model;
+    private readonly JObject? _extra;
+    private readonly CancellationTokenSource _cts = new();
+    private readonly Action<string> _log;
+
+    public OpenAICommunicator(string? address, string? apiKey, string? model, string? extra,
+        HttpMessageHandler? handler = null, Action<string>? log = null)
     {
-        Stopwatch sw = new Stopwatch();
-        HttpClient _client;
-        Uri _url;
-        string _api_key;
-        string _modelName;
-        string _expendedParams;
-        CancellationTokenSource _cts;
-        public OpenAICommunicator(Uri url, string api_key, string modelName, string expendedParams)
+        _endpoint = OpenAIConnection.GetEndpoint(address);
+        _extra = OpenAIConnection.ParseExtra(extra);
+        _model = model?.Trim() ?? string.Empty;
+        _log = log ?? (message => ViewModelManager.WriteLine(message));
+        // An empty key is valid for a local server. Do not send an empty Bearer header.
+        var authorization = string.IsNullOrWhiteSpace(apiKey) ? null
+            : new AuthenticationHeaderValue("Bearer", apiKey.Trim());
+        _client = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false })
         {
-            _cts = new CancellationTokenSource();
-            _url = url;
-            _api_key = api_key;
-            _modelName = modelName;
-            _expendedParams = expendedParams;
-            _client = new HttpClient()
-            {
-                Timeout = TimeSpan.FromMinutes(10)
-            };
-            _client.DefaultRequestHeaders.Add("Authorization", $"Bearer {_api_key}");
+            Timeout = TimeSpan.FromMinutes(10)
+        };
+        _client.DefaultRequestHeaders.Authorization = authorization;
+    }
+
+    public string Translate(PostDataBase postData, ExampleDialogue[] headers, ExampleDialogue[] histories,
+        string inputText, out double speed)
+    {
+        speed = 0;
+        postData.messages = [.. headers, .. histories, new ExampleDialogue("user", inputText)];
+        postData.model = _model;
+        string payload = OpenAIConnection.BuildPayload(postData, _extra);
+        try
+        {
+            var result = TranslateAsync(payload, _cts.Token).GetAwaiter().GetResult();
+            speed = result.Speed;
+            return result.Content;
         }
-
-        public string Translate(PostDataBase postData, ExampleDialogue[] headers, ExampleDialogue[] histories, string inputText, out double speed)
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested)
         {
-            speed = 0;
+            throw new KnownException("按下暂停按钮");
+        }
+    }
 
-            List<ExampleDialogue> exampleDialogues = [.. headers, .. histories];
-            exampleDialogues.Add(new("user", inputText));
-            postData.messages = exampleDialogues.ToArray();
-            postData.model = _modelName;
-
-            PostDataNormal postDataNormal = new PostDataNormal() { Base = postData, Expended = _expendedParams };
-
-            CancellationToken token = _cts.Token;
-            string str_result = string.Empty;
-            int tryCount = 0;
-            bool retry = true;
-            while (retry)
+    private async Task<(string Content, double Speed)> TranslateAsync(string payload, CancellationToken token)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            TimeSpan delay = TimeSpan.FromSeconds(attempt);
+            string error;
+            try
             {
-                try
+                using var body = new StringContent(payload, Encoding.UTF8, "application/json");
+                var watch = Stopwatch.StartNew();
+                using var response = await _client.PostAsync(_endpoint, body, token).ConfigureAwait(false);
+                if (response.IsSuccessStatusCode)
                 {
-                    string sendJson = postDataNormal.ToString();
-                    using (StringContent httpContent = new StringContent(sendJson, Encoding.UTF8, "application/json"))
-                    {
-                        sw.Restart();
-                        using (HttpResponseMessage? httpResponse = _client.PostAsync(_url, httpContent, token).Result)
-                        {
-                            sw.Stop();
-                            string json_result = httpResponse.Content.ReadAsStringAsync().Result;
-                            if (httpResponse.StatusCode == HttpStatusCode.OK)
-                            {
-                                JObject? jobj = (JObject?)JsonConvert.DeserializeObject(json_result);
-                                if (jobj is not null)
-                                {
-                                    str_result = jobj["choices"]?[0]?["message"]?["content"]?.ToString()?.Trim() ?? string.Empty;
-                                    JToken? cplation_tokens_node = jobj["usage"]?["completion_tokens"];
-                                    if (cplation_tokens_node is not null)
-
-                                    {
-                                        int completion_tokens = cplation_tokens_node.Value<int>();
-                                        speed = completion_tokens / (sw.ElapsedMilliseconds / 1000d);
-                                    }
-                                    else
-                                        speed = 0;
-                                    retry = false;
-                                }
-                                else
-                                    ViewModelManager.WriteLine($"解析返回数据失败,返回数据为:{json_result}");
-
-                            }
-                            else
-                            {
-                                if (string.IsNullOrWhiteSpace(json_result))
-                                    json_result = "NULL";
-                                ViewModelManager.WriteLine($"服务回复状态错误[{Convert.ToInt32(httpResponse.StatusCode)}],返回数据为:{json_result}");
-                                tryCount++;
-                                if (tryCount >= 3)
-                                    throw new KnownException("错误:多次回复状态错误！");
-                                else
-                                {
-                                    Thread.Sleep(1000);
-                                    continue;
-                                }
-                            }
-                        }
-                    }
+                    string json = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+                    var result = OpenAIConnection.ParseReply(json);
+                    return (result.Content, result.CompletionTokens / Math.Max(0.001, watch.Elapsed.TotalSeconds));
                 }
-                catch (AggregateException err)
-                {
-                    Exception innerEx = err.InnerException!;
-                    if (innerEx is TaskCanceledException)
-                    {
-                        if (_cts.Token.IsCancellationRequested)
-                            throw new KnownException("按下暂停按钮");
-                        else
-                        {
-                            ViewModelManager.WriteLine("接收数据超时！");
-                            tryCount++;
-                            if (tryCount >= 3)
-                                throw new KnownException("错误:多次接收数据超时！");
-                            else
-                            {
-                                Thread.Sleep(1000);
-                                continue;
-                            }
-                        }
-                    }
-                    else if (innerEx is HttpRequestException)
-                    {
-                        ViewModelManager.WriteLine(innerEx?.Message ?? string.Empty);
-                        tryCount++;
-                        if (tryCount >= 3)
-                            throw new KnownException("错误:多次连接服务失败！");
-                        else
-                        {
-                            Thread.Sleep(1000);
-                            continue;
-                        }
-                    }
-                    throw;
-                }
+
+                error = OpenAIConnection.StatusMessage(response.StatusCode);
+                if (!OpenAIConnection.ShouldRetry(response.StatusCode))
+                    throw new KnownException(error);
+
+                var retryAfter = response.Headers.RetryAfter;
+                var requested = retryAfter?.Delta ?? (retryAfter?.Date is DateTimeOffset time ? time - DateTimeOffset.UtcNow : TimeSpan.Zero);
+                if (requested > TimeSpan.FromSeconds(30))
+                    throw new KnownException($"{error} 服务要求至少等待 {Math.Ceiling(requested.TotalSeconds)} 秒。");
+                if (requested > delay)
+                    delay = requested;
             }
-            return str_result;
-        }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                error = "等待翻译服务响应超时；请检查网络或降低单批文本长度。";
+            }
+            catch (HttpRequestException)
+            {
+                error = "连接翻译服务失败；请检查服务是否启动，以及网络和证书是否正常。";
+            }
 
-        public void Cancel()
-        {
-            _cts?.Cancel();
+            if (attempt >= MaxAttempts)
+                throw new KnownException(error);
+            _log($"{error} {delay.TotalSeconds:0} 秒后重试（{attempt}/{MaxAttempts - 1}）。");
+            await Task.Delay(delay, token).ConfigureAwait(false);
         }
-        public void Dispose()
-        {
-            _cts.Dispose();
-            _client.Dispose();
-        }
+    }
+
+    public void Cancel() => _cts.Cancel();
+
+    public void Dispose()
+    {
+        _client.Dispose();
+        _cts.Dispose();
     }
 }

@@ -37,3 +37,27 @@
 
 ## License
 本项目基于[GPL-3.0 License](LICENSE)发布，您如果基于此项目进行修改和分发，必须保持开源
+
+### 配置 OpenAI 兼容 API
+
+在模型加载器切到 **OpenAI 兼容 API**，选中服务后点 **套用预设**，再填该服务的 API 密钥和模型 ID。也可以直接填写任意兼容服务的地址。套用不同地址时，界面会清除旧密钥、模型和额外参数，避免把上一家的配置发给新服务；旧模板只有在手动保存时才会被覆盖。无鉴权的本地服务可留空密钥。不要把带密钥的模板提交到 Git。
+
+| 服务 | 基础地址 |
+| --- | --- |
+| [OpenAI](https://platform.openai.com/docs/api-reference/chat) | `https://api.openai.com/v1` |
+| [DeepSeek](https://api-docs.deepseek.com/) | `https://api.deepseek.com/v1` |
+| [OpenRouter](https://openrouter.ai/developers) | `https://openrouter.ai/api/v1` |
+| [Gemini 兼容接口](https://ai.google.dev/gemini-api/docs/openai) | `https://generativelanguage.googleapis.com/v1beta/openai` |
+| [Ollama](https://ollama.com/blog/openai-compatibility) | `http://localhost:11434/v1` |
+| [LM Studio](https://lmstudio.ai/docs/developer/openai-compat) | `http://localhost:1234/v1` |
+| [llama-server](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) | `http://localhost:8080/v1` |
+
+地址可以带自定义前缀，也可以直接填写完整的 `/chat/completions` 地址。只填主机和端口时，默认使用 `/v1/chat/completions`。本表指各服务的 **Chat Completions 兼容接口**，不是原生 Gemini、Anthropic、Ollama 等协议，也不是 Responses API。
+
+不同模型接受的字段不一定相同。额外参数支持 JSON 对象，旧模板省略外层花括号的写法也能继续使用。键对应的值为 `null` 时不发送该字段，例如 `{"frequency_penalty":null,"presence_penalty":null}`。模型、消息列表和流式模式不能在这里覆盖。
+
+运行离线接口回归测试（无需 Windows、API 密钥或模型）：
+
+```sh
+dotnet run --project tests/ApiSmoke
+```

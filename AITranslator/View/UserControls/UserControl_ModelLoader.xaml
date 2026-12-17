@@ -31,16 +31,24 @@
                                 <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
                                     <ComboBox Foreground="White" SelectionChanged="ComboBox_CommunicatorType_SelectionChanged" IsEnabled="{calc:Binding '!Communicator.ModelLoaded and !Communicator.ModelLoading and ActiveTask == null and !ManualTranslating'}" SelectedIndex="{Binding Communicator.CommunicatorType,Converter={StaticResource CommunicatorTypeToIndex},Mode=TwoWay}">
                                         <ComboBoxItem Content="内置加载器"/>
-                                        <ComboBoxItem Content="OpenAI"/>
+                                        <ComboBoxItem Content="OpenAI 兼容 API"/>
                                     </ComboBox>
                                 </StackPanel>
                             </GroupBox.Header>
                             <StackPanel Margin="5,10,5,5">
-                                <control:SizeAnimationGrid x:Name="gd_OpemAI" Height="210" IsEnabled="{calc:Binding 'Communicator.CommunicatorType == vm:CommunicatorType.OpenAI'}" Visibility="{calc:Binding '!(Opacity == 0)',RelativeSource={RelativeSource Mode=Self},FalseToVisibility=Collapsed}">
+                                <control:SizeAnimationGrid x:Name="gd_OpemAI" Height="244" IsEnabled="{calc:Binding 'Communicator.CommunicatorType == vm:CommunicatorType.OpenAI'}" Visibility="{calc:Binding '!(Opacity == 0)',RelativeSource={RelativeSource Mode=Self},FalseToVisibility=Collapsed}">
                                     <StackPanel IsEnabled="{calc:Binding 'ActiveTask == null and !ManualTranslating'}">
-                                        <Grid >
+                                        <DockPanel Height="28" Margin="0,0,0,6">
+                                            <Button DockPanel.Dock="Right" Margin="6,0,0,0" Padding="8,0" Content="套用预设"
+                                                    ToolTip="切换接口时会清除旧密钥、模型和额外参数；保存配置前不会修改已保存的模板。"
+                                                    Command="{Binding Communicator.ApplyApiPresetCommand}"
+                                                    CommandParameter="{Binding SelectedItem, ElementName=apiPresetPicker}"/>
+                                            <ComboBox x:Name="apiPresetPicker" DisplayMemberPath="Name"
+                                                      ItemsSource="{Binding Communicator.ApiPresets}"
+                                                      AutomationProperties.Name="API 地址预设"/>
+                                        </DockPanel>
+                                        <Grid>
                                             <Grid.RowDefinitions>
-                                                <RowDefinition/>
                                                 <RowDefinition/>
                                                 <RowDefinition/>
                                                 <RowDefinition/>
@@ -53,7 +61,7 @@
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="请求地址:" HorizontalAlignment="Left" VerticalAlignment="Center" Foreground="White"/>
                                                 <Border Grid.Column="1" BorderThickness="1" VerticalAlignment="Center" BorderBrush="{calc:Binding 'ActiveTask != null ? media:Brushes.Gray : media:Brushes.White'}" Height="25" CornerRadius="12.5" >
-                                                    <TextBox Text="{Binding Communicator.ServerURL}" Foreground="White" InputMethod.IsInputMethodEnabled="False" VerticalAlignment="Center" CaretBrush="White" Margin="5,0" BorderThickness="0" Background="Transparent" FontSize="10"/>
+                                                    <TextBox Text="{Binding Communicator.ServerURL}" ToolTip="可填 API 基础地址（如 /v1），也可直接填完整的 /chat/completions 地址。" Foreground="White" InputMethod.IsInputMethodEnabled="False" VerticalAlignment="Center" CaretBrush="White" Margin="5,0" BorderThickness="0" Background="Transparent" FontSize="10"/>
                                                 </Border>
                                             </Grid>
                                             <Grid Grid.Row="1" Height="30">
@@ -77,7 +85,7 @@
                                                 </Border>
                                             </Grid>
                                         </Grid>
-                                        <GroupBox Header="额外参数" Foreground="White" BorderThickness="0.1" Height="110" Padding="0,2">
+                                        <GroupBox Header="额外参数（JSON，可选）" Foreground="White" BorderThickness="0.1" Height="110" Padding="0,2">
                                             <TextBox Text="{Binding Communicator.ExpendedParams}" Foreground="White" CaretBrush="White" BorderThickness="0" Background="Transparent" AcceptsReturn="True" TextWrapping="Wrap" FontSize="10"/>
                                         </GroupBox>
                                     </StackPanel>

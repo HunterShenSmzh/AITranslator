@@ -1,4 +1,5 @@
 ﻿using AITranslator.Exceptions;
+using AITranslator.Translator.Communicator;
 using AITranslator.Translator.Models;
 using AITranslator.Translator.Persistent;
 using AITranslator.Translator.Tools;
@@ -91,15 +92,44 @@ namespace AITranslator.View.Models
         /// 翻译服务的URL
         /// </summary>
         [Required(ErrorMessage = "必须输入远程URL！")]
-        [Url(ErrorMessage = "请输入有效的远程URL！")]
         [ObservableProperty]
-        private string serverURL = "http://127.0.0.1:5000";
+        private string serverURL = "http://127.0.0.1:5000/v1";
         /// <summary>
         /// 额外的配置参数
         /// </summary>
         [ObservableProperty]
         private string expendedParams;
         #endregion
+
+        public sealed record ApiPreset(string Name, string Address);
+
+        public IReadOnlyList<ApiPreset> ApiPresets { get; } = new ApiPreset[]
+        {
+            new("OpenAI", "https://api.openai.com/v1"),
+            new("DeepSeek", "https://api.deepseek.com/v1"),
+            new("OpenRouter", "https://openrouter.ai/api/v1"),
+            new("Gemini（兼容接口）", "https://generativelanguage.googleapis.com/v1beta/openai"),
+            new("Ollama（本地）", "http://localhost:11434/v1"),
+            new("LM Studio（本地）", "http://localhost:1234/v1"),
+            new("llama-server（本地）", "http://localhost:8080/v1"),
+        };
+
+        [RelayCommand]
+        private void ApplyApiPreset(ApiPreset? preset)
+        {
+            if (preset is null || ServerURL == preset.Address)
+                return;
+
+            // Never quietly reuse credentials or provider-specific options on another preset.
+            if (!OpenAIConnection.TryGetEndpoint(ServerURL, out var current) ||
+                OpenAIConnection.GetEndpoint(preset.Address) != current)
+            {
+                ApiKey = string.Empty;
+                Model = string.Empty;
+                ExpendedParams = string.Empty;
+            }
+            ServerURL = preset.Address;
+        }
 
         List<string> OpenAIParams = [nameof(Model), nameof(ApiKey), nameof(ServerURL), nameof(ExpendedParams)];
         public override bool ValidateError()
@@ -129,6 +159,20 @@ namespace AITranslator.View.Models
                     }
                     return false;
                 }).ToList();
+            }
+            if (CommunicatorType == CommunicatorType.OpenAI)
+            {
+                var addressError = OpenAIConnection.ValidateAddress(ServerURL);
+                if (addressError is not null && !string.IsNullOrWhiteSpace(ServerURL))
+                    results.Add(new ValidationResult(addressError, [nameof(ServerURL)]));
+                try
+                {
+                    OpenAIConnection.ParseExtra(ExpendedParams);
+                }
+                catch (KnownException ex)
+                {
+                    results.Add(new ValidationResult(ex.Message, [nameof(ExpendedParams)]));
+                }
             }
             Error = results.Count != 0;
             ErrorMessage = string.Join("\r\n", results.Select(s => s.ErrorMessage));
