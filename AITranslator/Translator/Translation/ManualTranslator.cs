@@ -16,16 +16,7 @@ namespace AITranslator.Translator.Translation
         internal ICommunicator _communicator;
         public ManualTranslator()
         {
-            _communicator = ViewModelManager.ViewModel.Communicator.CommunicatorType switch
-            {
-                CommunicatorType.LLama => new LLamaCommunicator(),
-                CommunicatorType.OpenAI => new OpenAICommunicator(
-                    ViewModelManager.ViewModel.Communicator.ServerURL,
-                    ViewModelManager.ViewModel.Communicator.ApiKey,
-                    ViewModelManager.ViewModel.Communicator.Model,
-                    ViewModelManager.ViewModel.Communicator.ExpendedParams),
-                _ => throw ExceptionThrower.InvalidCommunicator,
-            };
+            _communicator = CommunicatorFactory.Create(ViewModelManager.ViewModel.Communicator);
         }
 
 

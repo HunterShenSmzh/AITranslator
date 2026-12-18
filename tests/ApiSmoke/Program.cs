@@ -117,7 +117,11 @@ using (var api = Create(null, null, async (_, token) =>
 CheckVersionStore();
 Console.WriteLine("API and version store smoke checks passed.");
 
-if (args.Length > 0)
+if (args is ["--managed-llama", var executable, var modelPath])
+{
+    await CheckManagedServer(executable, modelPath);
+}
+else if (args.Length > 0)
 {
     if (args.Length != 2 || args[0] != "--llama-port" || !int.TryParse(args[1], out int port)
         || port is < 1 or > 65535)
@@ -140,6 +144,45 @@ if (args.Length > 0)
             && !translated.Contains("</think", StringComparison.OrdinalIgnoreCase), "loopback response");
         Console.WriteLine($"{line} => {translated}");
     }
+}
+
+static async Task CheckManagedServer(string executable, string modelPath)
+{
+    using var server = new ManagedLlamaServer();
+    ExpectKnown(() => server.Connect(), "先加载");
+    using (var cancel = new CancellationTokenSource())
+    {
+        cancel.CancelAfter(TimeSpan.FromMilliseconds(5));
+        try
+        {
+            await server.LoadAsync(executable, modelPath, 0, 2048, cancel.Token);
+            throw new Exception("Expected cancellation.");
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+    }
+    Check(!server.IsReady, "cancelled startup leaves no active connection");
+    await server.LoadAsync(executable, modelPath, 0, 2048, CancellationToken.None);
+    Check(server.IsReady, "authenticated local server ready");
+    using (var api = server.Connect())
+    {
+        var prompt = new[] { ExampleDialogue.System("将日语翻译成简体中文，只输出译文，不要解释。") };
+        foreach (var line in new[] { "駅はどこですか？", "橋を渡ってください。" })
+        {
+            var translated = api.Translate(new PostDataBase { temperature = 0, top_p = 1, max_tokens = 512 },
+                prompt, [], line, out _);
+            Check(translated.Any(c => c >= '\u4e00' && c <= '\u9fff') && translated != line,
+                "managed translation returns text");
+            Console.WriteLine($"{line} => {translated}");
+        }
+    }
+    server.Stop();
+    Check(!server.IsReady, "unload clears readiness");
+    ExpectKnown(() => server.Connect(), "先加载");
+    // Catch stale port/child ownership on subsequent load.
+    await server.LoadAsync(executable, modelPath, 0, 2048, CancellationToken.None);
+    Check(server.IsReady, "second startup succeeds");
+    server.Stop();
+    Console.WriteLine("Managed llama-server startup, cancellation, translation, unload and reload passed.");
 }
 
 static void CheckVersionStore()

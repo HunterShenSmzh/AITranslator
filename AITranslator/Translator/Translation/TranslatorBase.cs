@@ -227,16 +227,7 @@ namespace AITranslator.Translator.Translation
                     _translationTask.State = TaskState.Translating;
                     ViewModelManager.WriteLine($"[{DateTime.Now:G}]开始翻译");
                     //创建连接客户端，设置超时时间10分钟
-                    _communicator = ViewModelManager.ViewModel.Communicator.CommunicatorType switch
-                    {
-                        CommunicatorType.LLama => new LLamaCommunicator(),
-                        CommunicatorType.OpenAI => new OpenAICommunicator(
-                            ViewModelManager.ViewModel.Communicator.ServerURL,
-                            ViewModelManager.ViewModel.Communicator.ApiKey,
-                            ViewModelManager.ViewModel.Communicator.Model,
-                            ViewModelManager.ViewModel.Communicator.ExpendedParams),
-                        _ => throw ExceptionThrower.InvalidCommunicator,
-                    };
+                    _communicator = CommunicatorFactory.Create(ViewModelManager.ViewModel.Communicator);
                     TranslateData.GetUntranslatedData();
                     _history.Clear();
                     LoadHistory();

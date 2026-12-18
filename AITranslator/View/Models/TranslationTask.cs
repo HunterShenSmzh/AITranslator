@@ -407,7 +407,7 @@ namespace AITranslator.View.Models
         public void ReTranslateFailed()
         {
             ViewModel vm = ViewModelManager.ViewModel;
-            if (vm.Communicator.CommunicatorType == CommunicatorType.LLama && !vm.Communicator.ModelLoaded)
+            if (!vm.Communicator.CanTranslate)
             {
                 Window_Message.ShowDialog("提示", "请先加载模型！");
                 return;

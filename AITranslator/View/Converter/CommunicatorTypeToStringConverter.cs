@@ -21,6 +21,9 @@ namespace AITranslator.View.Converter
             CommunicatorType communicatorType = (CommunicatorType)values[0];
             switch (communicatorType)
             {
+                case CommunicatorType.LlamaServer:
+                    if (values[1] is true) return "llama-server · 已加载";
+                    return values[2] is true ? "llama-server · 加载中…" : "llama-server · 未加载";
                 case CommunicatorType.LLama:
                     bool isLoaded = (bool)values[1];
                     if (isLoaded)

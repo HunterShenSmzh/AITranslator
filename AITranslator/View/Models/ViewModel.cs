@@ -28,7 +28,8 @@ namespace AITranslator.View.Models
     public enum CommunicatorType
     {
         LLama,
-        OpenAI
+        OpenAI,
+        LlamaServer
     }
     /// <summary>
     /// 用于界面绑定的ViewModel
@@ -199,7 +200,7 @@ namespace AITranslator.View.Models
             if (UnfinishedTasks.Count == 0)
                 return;
 
-            if (Communicator.CommunicatorType == CommunicatorType.LLama && !Communicator.ModelLoaded)
+            if (!Communicator.CanTranslate)
             {
                 Window_Message.ShowDialog("提示", "请先加载模型！");
                 return;

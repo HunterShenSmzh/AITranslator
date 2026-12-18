@@ -12,8 +12,8 @@
              Height="Auto" d:DesignWidth="400" Background="#FF191D25" Loaded="UserControl_Loaded">
     <Grid Margin="5">
         <StackPanel>
-            <CheckBox x:Name="cb_CfgVisible" Margin="-5" Height="24" Style="{StaticResource CheckButton}" Checked="cb_CfgVisible_Checked" Unchecked="cb_CfgVisible_Unchecked">
-                <CheckBox.Content>
+            <TextBlock Margin="3,2,0,4" Foreground="#C8CDDA" FontSize="13">
+                <TextBlock.Text>
                     <MultiBinding Converter="{StaticResource CommunicatorTypeToString}" ConverterParameter="正在使用OpenAI模型通讯器 未加载模型 加载模型中... 已加载模型">
                         <Binding Path="Communicator.CommunicatorType"/>
                         <Binding Path="Communicator.ModelLoaded"/>
@@ -21,25 +21,23 @@
                         <Binding Path="Communicator.ModelLoadProgress"/>
                         <Binding ElementName="btn_SelectModel" Path="Content"/>
                     </MultiBinding>
-                </CheckBox.Content>
-            </CheckBox>
-            <StackPanel x:Name="gb_main"  Margin="0,10,0,5" Visibility="{calc:Binding 'Height!=0',RelativeSource={RelativeSource Mode=Self},FalseToVisibility=Collapsed}">
+                </TextBlock.Text>
+            </TextBlock>
+            <StackPanel  Margin="0,10,0,5">
                 <Grid>
                     <StackPanel>
                         <GroupBox  BorderThickness="0.1" BorderBrush="White">
                             <GroupBox.Header>
                                 <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
-                                    <ComboBox Foreground="White" SelectionChanged="ComboBox_CommunicatorType_SelectionChanged" IsEnabled="{calc:Binding '!Communicator.ModelLoaded and !Communicator.ModelLoading and ActiveTask == null and !ManualTranslating'}" SelectedIndex="{Binding Communicator.CommunicatorType,Converter={StaticResource CommunicatorTypeToIndex},Mode=TwoWay}">
+                                    <ComboBox Foreground="White" IsEnabled="{calc:Binding '!Communicator.ModelLoaded and !Communicator.ModelLoading and ActiveTask == null and !ManualTranslating'}" SelectedIndex="{Binding Communicator.CommunicatorType,Converter={StaticResource CommunicatorTypeToIndex},Mode=TwoWay}">
                                         <ComboBoxItem Content="内置加载器"/>
                                         <ComboBoxItem Content="OpenAI 兼容 API"/>
+                                        <ComboBoxItem Content="内置 llama-server"/>
                                     </ComboBox>
-                                    <Button Content="llama-server 版本" Margin="8,0,0,0" Padding="6,0"
-                                            IsEnabled="{calc:Binding 'ActiveTask == null and !ManualTranslating'}"
-                                            Click="LlamaServerVersions_Click"/>
                                 </StackPanel>
                             </GroupBox.Header>
                             <StackPanel Margin="5,10,5,5">
-                                <control:SizeAnimationGrid x:Name="gd_OpemAI" Height="244" IsEnabled="{calc:Binding 'Communicator.CommunicatorType == vm:CommunicatorType.OpenAI'}" Visibility="{calc:Binding '!(Opacity == 0)',RelativeSource={RelativeSource Mode=Self},FalseToVisibility=Collapsed}">
+                                <control:SizeAnimationGrid x:Name="gd_OpemAI" Height="244" IsEnabled="{calc:Binding 'Communicator.CommunicatorType == vm:CommunicatorType.OpenAI'}" Visibility="{calc:Binding 'Communicator.CommunicatorType == vm:CommunicatorType.OpenAI',FalseToVisibility=Collapsed}">
                                     <StackPanel IsEnabled="{calc:Binding 'ActiveTask == null and !ManualTranslating'}">
                                         <DockPanel Height="28" Margin="0,0,0,6">
                                             <Button DockPanel.Dock="Right" Margin="6,0,0,0" Padding="8,0" Content="套用预设"
@@ -94,7 +92,7 @@
                                     </StackPanel>
                                 </control:SizeAnimationGrid>
 
-                                <control:SizeAnimationGrid x:Name="gd_LLama" Height="160" IsEnabled="{calc:Binding 'Communicator.CommunicatorType == vm:CommunicatorType.LLama'}" Visibility="{calc:Binding 'Opacity != 0',RelativeSource={RelativeSource Mode=Self},FalseToVisibility=Collapsed}">
+                                <control:SizeAnimationGrid x:Name="gd_LLama" Height="160" IsEnabled="{calc:Binding 'Communicator.CommunicatorType == vm:CommunicatorType.LLama'}" Visibility="{calc:Binding 'Communicator.CommunicatorType == vm:CommunicatorType.LLama',FalseToVisibility=Collapsed}">
                                     <StackPanel>
                                         <StackPanel Margin="2,0">
                                             <Grid Height="30">
@@ -208,6 +206,40 @@
 
                                     </StackPanel>
                                 </control:SizeAnimationGrid>
+
+                                <StackPanel Margin="3,0"
+                                    Visibility="{calc:Binding 'Communicator.CommunicatorType == vm:CommunicatorType.LlamaServer',FalseToVisibility=Collapsed}">
+                                    <TextBlock Foreground="#C8CDDA" TextWrapping="Wrap" Margin="0,0,0,8"
+                                               Text="各版本独立运行。地址和密钥由程序管理，不影响外部 API 配置。"/>
+                                    <StackPanel IsEnabled="{calc:Binding '!Communicator.ModelLoaded and !Communicator.ModelLoading and ActiveTask == null and !ManualTranslating'}">
+                                        <ComboBox x:Name="serverVersions" Foreground="White" Height="28" DisplayMemberPath="Name"
+                                                  SelectionChanged="ServerVersion_Changed" AutomationProperties.Name="llama-server 版本"/>
+                                        <WrapPanel Margin="0,6,0,10">
+                                            <control:ViewButton Padding="8,0" Height="27" Content="导入版本" Click="ImportServer_Click"/>
+                                            <control:ViewButton Padding="8,0" Height="27" Margin="6,0,0,0" Content="回退版本" Click="RollbackServer_Click"/>
+                                        </WrapPanel>
+                                        <control:ViewButton Height="30" Click="SelectServerModel_Click"
+                                                          Content="{Binding Communicator.ModelPath,Converter={StaticResource ModelName}}"/>
+                                        <WrapPanel Margin="0,8,0,0">
+                                            <TextBlock Foreground="White" VerticalAlignment="Center" Text="上下文"/>
+                                            <TextBox Width="58" Margin="4,0,10,0" Text="{Binding Communicator.ContextSize}" AutomationProperties.Name="上下文长度"/>
+                                            <TextBlock Foreground="White" VerticalAlignment="Center" Text="GPU 层（-1 自动）"/>
+                                            <TextBox Width="42" Margin="4,0,0,0" Text="{Binding Communicator.GpuLayerCount}" AutomationProperties.Name="GPU 层数"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                    <ProgressBar Height="3" Margin="0,8,0,0" IsIndeterminate="{Binding Communicator.ModelLoading}"
+                                                 Visibility="{calc:Binding Communicator.ModelLoading,FalseToVisibility=Collapsed}"/>
+                                    <control:ViewButton Height="30" Margin="0,8,0,0"
+                                                        Click="ToggleServer_Click" IsEnabled="{calc:Binding 'ActiveTask == null and !ManualTranslating'}">
+                                        <Button.Content>
+                                            <MultiBinding Converter="{StaticResource LoadModelButtonText}" ConverterParameter="卸载模型 加载模型 取消加载">
+                                                <Binding Path="Communicator.ModelLoaded"/>
+                                                <Binding Path="Communicator.ModelLoading"/>
+                                            </MultiBinding>
+                                        </Button.Content>
+                                    </control:ViewButton>
+                                    <TextBlock x:Name="serverStatus" Foreground="#C8CDDA" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                </StackPanel>
 
                             </StackPanel>
                         </GroupBox>

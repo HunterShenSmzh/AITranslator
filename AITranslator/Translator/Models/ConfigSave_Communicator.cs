@@ -70,6 +70,11 @@ namespace AITranslator.Translator.Models
             CommunicatorType = vm.CommunicatorType;
             switch (vm.CommunicatorType)
             {
+                case CommunicatorType.LlamaServer:
+                    ModelPath = vm.ModelPath;
+                    GpuLayerCount = vm.GpuLayerCount;
+                    ContextSize = vm.ContextSize;
+                    break;
                 case CommunicatorType.LLama:
                     ModelPath = vm.ModelPath;
                     GpuLayerCount = vm.GpuLayerCount;
@@ -94,6 +99,11 @@ namespace AITranslator.Translator.Models
             vm.CommunicatorType = CommunicatorType;
             switch (CommunicatorType)
             {
+                case CommunicatorType.LlamaServer:
+                    vm.ModelPath = ModelPath;
+                    vm.GpuLayerCount = GpuLayerCount;
+                    vm.ContextSize = ContextSize;
+                    break;
                 case CommunicatorType.LLama:
                     vm.ModelPath = ModelPath;
                     vm.GpuLayerCount = GpuLayerCount;
@@ -118,6 +128,8 @@ namespace AITranslator.Translator.Models
         {
             if (CommunicatorType != cfg.CommunicatorType)
                 return false;
+            if (CommunicatorType == CommunicatorType.LlamaServer)
+                return ModelPath == cfg.ModelPath && GpuLayerCount == cfg.GpuLayerCount && ContextSize == cfg.ContextSize;
 
             switch (CommunicatorType)
             {

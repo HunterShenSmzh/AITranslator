@@ -27,6 +27,14 @@ namespace AITranslator.View.Models
         [ObservableProperty]
         private CommunicatorType communicatorType = CommunicatorType.LLama;
 
+        internal bool CanTranslate => CommunicatorType switch
+        {
+            CommunicatorType.LLama => ModelLoaded,
+            CommunicatorType.OpenAI => true,
+            CommunicatorType.LlamaServer => CommunicatorFactory.LocalServer.IsReady,
+            _ => false
+        };
+
         #region llama
         /// <summary>
         /// 模型加载进度
@@ -174,6 +182,8 @@ namespace AITranslator.View.Models
                     results.Add(new ValidationResult(ex.Message, [nameof(ExpendedParams)]));
                 }
             }
+            if (CommunicatorType == CommunicatorType.LlamaServer)
+                results = results.Where(r => r.MemberNames.Contains(nameof(ModelPath))).ToList();
             Error = results.Count != 0;
             ErrorMessage = string.Join("\r\n", results.Select(s => s.ErrorMessage));
             return !Error;
