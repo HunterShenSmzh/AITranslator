@@ -33,6 +33,9 @@
                                         <ComboBoxItem Content="内置加载器"/>
                                         <ComboBoxItem Content="OpenAI 兼容 API"/>
                                     </ComboBox>
+                                    <Button Content="llama-server 版本" Margin="8,0,0,0" Padding="6,0"
+                                            IsEnabled="{calc:Binding 'ActiveTask == null and !ManualTranslating'}"
+                                            Click="LlamaServerVersions_Click"/>
                                 </StackPanel>
                             </GroupBox.Header>
                             <StackPanel Margin="5,10,5,5">

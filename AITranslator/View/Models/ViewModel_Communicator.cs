@@ -111,7 +111,7 @@ namespace AITranslator.View.Models
             new("Gemini（兼容接口）", "https://generativelanguage.googleapis.com/v1beta/openai"),
             new("Ollama（本地）", "http://localhost:11434/v1"),
             new("LM Studio（本地）", "http://localhost:1234/v1"),
-            new("llama-server（本地）", "http://localhost:8080/v1"),
+            new("llama-server（本地）", "http://127.0.0.1:8080/v1"),
         };
 
         [RelayCommand]

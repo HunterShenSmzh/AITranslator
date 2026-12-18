@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using AITranslator.Exceptions;
 using AITranslator.Translator.Communicator;
 using AITranslator.Translator.PostData;
+using AITranslator.Translator.Models;
+using AITranslator.Translator.Tools;
 using Newtonsoft.Json.Linq;
 
 const string Address = "https://example.test/gateway/v1/";
@@ -112,7 +114,81 @@ using (var api = Create(null, null, async (_, token) =>
     api.Cancel();
     await run.WaitAsync(TimeSpan.FromSeconds(5));
 }
-Console.WriteLine("API smoke checks passed.");
+CheckVersionStore();
+Console.WriteLine("API and version store smoke checks passed.");
+
+if (args.Length > 0)
+{
+    if (args.Length != 2 || args[0] != "--llama-port" || !int.TryParse(args[1], out int port)
+        || port is < 1 or > 65535)
+        throw new ArgumentException("Expected --llama-port <loopback port>.");
+
+    using var api = new OpenAICommunicator($"http://127.0.0.1:{port}/v1",
+        Environment.GetEnvironmentVariable("AIT_LLAMA_API_KEY"), "local-model",
+        """{"chat_template_kwargs":{"enable_thinking":false}}""", log: Console.Error.WriteLine);
+    var prompt = new[] { new ExampleDialogue
+    {
+        role = "system",
+        content = "将日语翻译成简体中文，只输出译文，不要解释。"
+    }};
+    foreach (var line in new[] { "駅はどこですか？", "橋を渡ってください。" })
+    {
+        var translated = api.Translate(new PostDataBase { temperature = 0, top_p = 1, max_tokens = 192 },
+            prompt, [], line, out _);
+        Check(!string.IsNullOrWhiteSpace(translated) && translated != line
+            && !translated.Contains("<think", StringComparison.OrdinalIgnoreCase)
+            && !translated.Contains("</think", StringComparison.OrdinalIgnoreCase), "loopback response");
+        Console.WriteLine($"{line} => {translated}");
+    }
+}
+
+static void CheckVersionStore()
+{
+    var root = Directory.CreateTempSubdirectory("ait-llama-");
+    try
+    {
+        var file = Path.Combine(root.FullName, "state", "versions.json");
+        var store = new LlamaServerVersions(file);
+        Check(store.Read().Selected == null, "fresh store");
+        string Fixture(string folder)
+        {
+            var dir = root.CreateSubdirectory(folder);
+            string path = Path.Combine(dir.FullName, "llama-server.exe");
+            File.WriteAllText(path, "fixture only; never executable");
+            return path;
+        }
+        var first = store.Import(Fixture("previous CPU"), "b1 CPU");
+        var second = store.Import(Fixture("new Vulkan"), "b2 Vulkan");
+        Check(store.Import(first.Executable, "duplicate").Id == first.Id, "duplicate import");
+        Check(store.Read().Selected == null, "import does not switch");
+        store.Select(first.Id);
+        store.Select(second.Id);
+        Check(new LlamaServerVersions(file).Read().Selected == second.Id, "selection persists");
+        store.Rollback();
+        Check(new LlamaServerVersions(file).Read().Selected == first.Id, "rollback persists");
+        File.Delete(second.Executable);
+        ExpectMissing(() => store.Import(second.Executable, "missing"));
+        ExpectMissing(() => store.Select(second.Id));
+        ExpectMissing(store.Rollback);
+        Check(store.Read().Selected == first.Id, "failed changes preserve selection");
+        File.WriteAllText(file, "{malformed");
+        try
+        {
+            store.Import(first.Executable, "invalid store");
+            throw new Exception("Invalid store was accepted.");
+        }
+        catch (InvalidDataException) { }
+        Check(File.ReadAllText(file) == "{malformed", "corrupt store is not overwritten");
+    }
+    finally { root.Delete(recursive: true); }
+}
+
+static void ExpectMissing(Action run)
+{
+    try { run(); }
+    catch (FileNotFoundException) { return; }
+    throw new Exception("Expected missing executable.");
+}
 
 static OpenAICommunicator Create(string? key, string? extra, Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send)
     => new(Address, key, " example-model ", extra, new FakeHttp(send), _ => { });

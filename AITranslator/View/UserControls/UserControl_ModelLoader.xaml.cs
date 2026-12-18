@@ -60,6 +60,11 @@ namespace AITranslator.View.UserControls
             InitializeComponent();
         }
 
+        private void LlamaServerVersions_Click(object sender, RoutedEventArgs e)
+        {
+            new Window_LlamaServerVersions { Owner = Window.GetWindow(this) }.ShowDialog();
+        }
+
         private async void UserControl_Loaded(object sender, RoutedEventArgs e)
         {
             gb_main.Height = 0;

@@ -10,6 +10,7 @@
     <Compile Include="../../AITranslator/Exceptions/KnownException.cs" />
     <Compile Include="../../AITranslator/Translator/Communicator/ICommunicator.cs" />
     <Compile Include="../../AITranslator/Translator/Communicator/OpenAIConnection.cs" />
+    <Compile Include="../../AITranslator/Translator/Tools/LlamaServerVersions.cs" />
     <Compile Include="../../AITranslator/Translator/Communicator/OpenAICommunicator.cs" />
     <Compile Include="../../AITranslator/Translator/Models/ExampleDialogue.cs" />
     <Compile Include="../../AITranslator/Translator/PostData/PostDataBase.cs" />
