@@ -57,6 +57,12 @@ namespace AITranslator.Translator.Translation
                 foreach (var kv_replace in _replaces)
                     source = source.Replace(kv_replace.Key, kv_replace.Value);
 
+                if (_translationTask.StructuredSrt)
+                {
+                    TranslateStructured(key, value);
+                    continue;
+                }
+
                 string result_single = Translate_NoResetNewline(source, true, TryTranslateType.Single);
 
                 if (!Verification(source, result_single, out string error))
@@ -87,11 +93,52 @@ namespace AITranslator.Translator.Translation
             }
         }
 
+        private void TranslateStructured(int id, SrtData original)
+        {
+            // Replace terms on each original line without changing its boundary.
+            var lines = StructuredSubtitle.Split(original.Text);
+            for (int i = 0; i < lines.Length; i++)
+                foreach (var replacement in _replaces)
+                    lines[i] = lines[i].Replace(replacement.Key, replacement.Value);
+            var source = string.Join('\n', lines);
+            var result = StructuredSubtitle.Translate(id, lines, original.Text,
+                retry => TryTranslate(StructuredSubtitle.Input(id, lines),
+                    (_example.Length == 0 ? "" : _example[^1].content) + "\nSubtitle JSON: ", false,
+                    retry ? TryTranslateType.Retry : TryTranslateType.Single, StructuredSubtitle.Format()),
+                translated => Verification(source, translated, out var error) ? null : error,
+                reason => ViewModelManager.WriteLine($"字幕 {id}：{reason}，正在重试。"));
+
+            var cue = original.Clone();
+            cue.Text = result.Text;
+            if (result.Success)
+            {
+                Data.Dic_Successful[id] = cue;
+                SaveSuccessfulFile();
+                AddHistory(source, cue.Text);
+                ViewModelManager.WriteLine($"字幕 {id}：{source}\n    ⬇\n{cue.Text}");
+            }
+            else
+            {
+                Data.Dic_Failed[id] = cue;
+                SaveFailedFile();
+                ViewModelManager.WriteLine($"字幕 {id}：{result.Error}，重试后仍失败，已写入待修正字幕。");
+            }
+            CalculateProgress();
+        }
+
         internal override void MergeData()
         {
             ViewModelManager.WriteLine($"[{DateTime.Now:G}]开始合并翻译文件");
             _translationTask.State = TaskState.Merging;
             Data.ReloadData();
+            if (_translationTask.PreserveSrtIds)
+            {
+                SrtPersister.Save(StructuredSubtitle.Merge(Data.Dic_Source!, Data.Dic_Successful!, Data.Dic_Failed!),
+                    PublicParams.GetFileName(Data, GenerateFileType.Merged));
+                _translationTask.State = TaskState.Completed;
+                _translationTask.SaveConfig();
+                return;
+            }
             Dictionary<int, SrtData> dic_Merge = new Dictionary<int, SrtData>();
             foreach (var key in Data.Dic_Source.Keys)
             {

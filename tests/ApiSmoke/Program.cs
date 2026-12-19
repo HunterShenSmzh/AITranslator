@@ -115,11 +115,13 @@ using (var api = Create(null, null, async (_, token) =>
     await run.WaitAsync(TimeSpan.FromSeconds(5));
 }
 CheckVersionStore();
+SubtitleSmoke.Run();
 Console.WriteLine("API and version store smoke checks passed.");
 
 if (args is ["--managed-llama", var executable, var modelPath])
 {
     await CheckManagedServer(executable, modelPath);
+    await SubtitleSmoke.RunLive(executable, modelPath);
 }
 else if (args.Length > 0)
 {

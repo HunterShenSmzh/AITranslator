@@ -7,6 +7,17 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="4.12.0" />
+    <Compile Include="../../AITranslator/Exceptions/FileLoadException.cs" />
+    <Compile Include="../../AITranslator/Exceptions/FileSaveException.cs" />
+    <Compile Include="../../AITranslator/Translator/Models/PublicParams.cs" />
+    <Compile Include="../../AITranslator/Translator/Models/ConfigSave_Translate.cs" />
+    <Compile Include="../../AITranslator/Translator/Translation/StructuredSubtitle.cs" />
+    <Compile Include="../../AITranslator/Translator/TranslateData/SrtData.cs" />
+    <Compile Include="../../AITranslator/Translator/TranslateData/ITranslateData.cs" />
+    <Compile Include="../../AITranslator/Translator/TranslateData/SrtTranslateData.cs" />
+    <Compile Include="../../AITranslator/Translator/Persistent/SrtPersister.cs" />
+    <Compile Include="../../AITranslator/Translator/Pretreatment/Preprocessor.cs" />
     <Compile Include="../../AITranslator/Exceptions/KnownException.cs" />
     <Compile Include="../../AITranslator/Translator/Communicator/ICommunicator.cs" />
     <Compile Include="../../AITranslator/Translator/Communicator/OpenAIConnection.cs" />

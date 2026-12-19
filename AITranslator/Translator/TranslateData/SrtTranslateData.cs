@@ -2,9 +2,6 @@
 using AITranslator.Translator.Models;
 using AITranslator.Translator.Persistent;
 using AITranslator.Translator.Pretreatment;
-using AITranslator.Translator.Translation;
-using AITranslator.View.Models;
-using AITranslator.View.Windows;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
@@ -14,38 +11,9 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using System.Windows.Resources;
 
 namespace AITranslator.Translator.TranslateData
 {
-    public class SrtData
-    {
-        public string Time;
-        public string Text;
-
-        public override string ToString()
-        {
-            return Time + "\n" + Text;
-        }
-
-        private SrtData() { }
-
-        public SrtData(string[] datas)
-        {
-            Time = datas[0];
-            Text = string.Join('\n', datas[1..]);
-        }
-
-        public SrtData Clone()
-        {
-            SrtData srtData = new SrtData()
-            {
-                Time = Time,
-                Text = Text
-            };
-            return srtData;
-        }
-    }
     public class SrtTranslateData : ITranslateData
     {
         static TranslateDataType type = TranslateDataType.Srt;
@@ -138,7 +106,10 @@ namespace AITranslator.Translator.TranslateData
             return (Dic_Successful.Count + Dic_Failed.Count) / (double)Dic_Cleaned.Count * 100;
         }
 
-        public static void Clear(string dicName, string clearTemplatePath, CancellationToken token)
+        public static void Clear(string dicName, string clearTemplatePath, CancellationToken token) =>
+            Clear(dicName, clearTemplatePath, token, false);
+
+        public static void Clear(string dicName, string clearTemplatePath, CancellationToken token, bool preserveIds)
         {
             Dictionary<int, SrtData> dic_Source;
             string sourceFile = PublicParams.GetFileName(dicName, type, GenerateFileType.Source);
@@ -147,7 +118,7 @@ namespace AITranslator.Translator.TranslateData
             else
                 throw new KnownException("不存在原始数据文件！");
 
-            dic_Source = dic_Source.Pretreatment(clearTemplatePath, token);
+            dic_Source = dic_Source.Pretreatment(clearTemplatePath, token, preserveIds);
 
             SrtPersister.Save(dic_Source, PublicParams.GetFileName(dicName, type, GenerateFileType.Cleaned));
         }

@@ -11,8 +11,6 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using System.Windows.Input;
-using static LLama.Common.ChatHistory;
 using static System.Net.Mime.MediaTypeNames;
 
 namespace AITranslator.Translator.Pretreatment
@@ -86,12 +84,12 @@ namespace AITranslator.Translator.Pretreatment
         /// <param name="isEnglish"></param>
         /// <param name="dic_block"></param>
         /// <returns></returns>
-        public static Dictionary<int, SrtData> Pretreatment(this Dictionary<int, SrtData> input, string scriptPath, CancellationToken token)
+        public static Dictionary<int, SrtData> Pretreatment(this Dictionary<int, SrtData> input, string scriptPath, CancellationToken token, bool preserveIds = false)
         {
             List<string> notCleanStrs = getNotCleanStrs(input.Select(s => s.Value.Text).ToList(), scriptPath, token);
 
             Dictionary<int, SrtData> output = new Dictionary<int, SrtData>();
-            KeyValuePair<int, SrtData>[] kvs = input.OrderBy(s => s.Key).ToArray();
+            var kvs = preserveIds ? input.ToArray() : input.OrderBy(s => s.Key).ToArray();
             int t = 1;
             for (int i = 0; i < kvs.Length; i++)
             {
@@ -99,7 +97,7 @@ namespace AITranslator.Translator.Pretreatment
                 string text = kv.Value.Text;
                 if (notCleanStrs.Contains(text))
                 {
-                    output[t] = kv.Value;
+                    output[preserveIds ? kv.Key : t] = kv.Value;
                     t++;
                 }
 

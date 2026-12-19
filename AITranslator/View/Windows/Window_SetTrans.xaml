@@ -46,6 +46,10 @@
                 </Grid>
                 <Grid Margin="5" Grid.Row="1">
                     <StackPanel>
+                        <CheckBox Content="保留字幕换行（JSON Schema）" Foreground="White" Margin="5"
+                                  Visibility="{calc:Binding CanSetStructuredSrt,FalseToVisibility=Collapsed}"
+                                  IsChecked="{Binding StructuredSrt}"
+                                  ToolTip="适用于内置 llama-server 和支持 JSON Schema 的接口。不支持时取消勾选即可。"/>
                         <TextBlock Margin="5" Foreground="White" Text="请选择你的翻译模板:"/>
                         <!--<GroupBox Grid.Column="1" Margin="5,0" BorderThickness="0.1" BorderBrush="White">
                             <GroupBox.Header>

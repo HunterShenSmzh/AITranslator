@@ -107,6 +107,9 @@ namespace AITranslator.View.Models
         [ObservableProperty]
         public TranslateDataType translateType;
 
+        public bool PreserveSrtIds { get; private set; }
+        public bool StructuredSrt { get; set; }
+
         public TranslationTask() { }
 
         /// <summary>
@@ -138,6 +141,7 @@ namespace AITranslator.View.Models
                     break;
                 case TranslateDataType.Srt:
                     templateConfig = ViewModelManager.ViewModel.SetView_ViewModel.DefaultTemplate_Srt;
+                    PreserveSrtIds = true;
                     Dictionary<int, SrtData> srtSource = SrtPersister.Load(path);
                     DicName = CreateRandomDic();
                     SrtPersister.Save(srtSource, PublicParams.GetFileName(DicName, TranslateType, GenerateFileType.Source));
@@ -371,6 +375,8 @@ namespace AITranslator.View.Models
                         Replaces = Replaces.ToReplaceDictionary(),
                         Progress = Progress,
                         State = state,
+                        PreserveSrtIds = PreserveSrtIds,
+                        StructuredSrt = StructuredSrt,
                     };
                     JsonPersister.Save(config, PublicParams.GetFileName(DicName, TranslateType, GenerateFileType.Config), true);
                     success = true;
@@ -401,6 +407,8 @@ namespace AITranslator.View.Models
             Replaces = config.Replaces.ToReplaceCollection();
             Progress = config.Progress;
             State = config.State;
+            PreserveSrtIds = config.PreserveSrtIds;
+            StructuredSrt = PreserveSrtIds && config.StructuredSrt;
         }
 
         [RelayCommand]

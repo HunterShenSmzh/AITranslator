@@ -1,5 +1,4 @@
-﻿using AITranslator.EventArg;
-using AITranslator.Translator.Translation;
+﻿using AITranslator.Translator.Translation;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;

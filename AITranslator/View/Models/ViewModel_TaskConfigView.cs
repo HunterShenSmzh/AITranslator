@@ -28,6 +28,10 @@ namespace AITranslator.View.Models
         private ObservableCollection<KeyValueStr> replaces = new ObservableCollection<KeyValueStr>();
 
 
+        [ObservableProperty]
+        private bool structuredSrt;
+        public bool CanSetStructuredSrt { get; private set; }
+
         public ViewModel_TaskConfigView() { }
 
 
@@ -72,6 +76,7 @@ namespace AITranslator.View.Models
             foreach (var replace in Replaces)
                 task.Replaces.Add(replace);
             task.TemplateConfig = TemplateConfig;
+            if (CanSetStructuredSrt) task.StructuredSrt = StructuredSrt;
         }
 
         public static ViewModel_TaskConfigView Create(TranslationTask task)
@@ -82,6 +87,8 @@ namespace AITranslator.View.Models
                 vm.Replaces.Add(replace);
 
             vm.TemplateConfig = task.TemplateConfig;
+            vm.CanSetStructuredSrt = task.PreserveSrtIds;
+            vm.StructuredSrt = task.StructuredSrt;
 
             return vm;
         }

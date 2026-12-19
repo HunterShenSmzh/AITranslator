@@ -20,6 +20,8 @@ namespace AITranslator.Translator.PostData
         public double temperature { get; set; }
         public double frequency_penalty { get; set; }
         public double presence_penalty { get; set; }
+        [JsonIgnore]
+        internal Newtonsoft.Json.Linq.JObject? StructuredFormat { get; set; }
         public string[] stop { get; set; } = Array.Empty<string>();
         //"\n###",
         //   "\n\n",

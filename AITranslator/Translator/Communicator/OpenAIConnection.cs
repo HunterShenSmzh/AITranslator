@@ -1,5 +1,6 @@
 using System.Net;
 using AITranslator.Exceptions;
+using AITranslator.Translator.Translation;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -56,7 +57,7 @@ internal static class OpenAIConnection
         return parsed;
     }
 
-    public static string BuildPayload(object data, JObject? extra)
+    public static string BuildPayload(object data, JObject? extra, JObject? structuredFormat = null)
     {
         var payload = JObject.FromObject(data);
         if (payload["stop"] is JArray { Count: 0 })
@@ -71,17 +72,32 @@ internal static class OpenAIConnection
                     payload[field.Name] = field.Value.DeepClone();
             }
         }
+        if (structuredFormat is not null)
+        {
+            // Legacy stop sequences can truncate the JSON. Keep other provider parameters.
+            foreach (var field in payload.Properties().Where(p =>
+                p.Name.Equals("response_format", StringComparison.OrdinalIgnoreCase) ||
+                p.Name.Equals("stop", StringComparison.OrdinalIgnoreCase)).ToArray())
+                field.Remove();
+            payload["response_format"] = structuredFormat.DeepClone();
+        }
         return payload.ToString(Formatting.None);
     }
 
-    public static (string Content, int CompletionTokens) ParseReply(string json)
+    public static (string Content, int CompletionTokens) ParseReply(string json, bool structured = false)
     {
         try
         {
             var reply = JObject.Parse(json);
             var firstChoice = (reply["choices"] as JArray)?.First as JObject;
-            var content = (firstChoice?["message"] as JObject)?["content"];
+            var message = firstChoice?["message"] as JObject;
+            var content = message?["content"];
+            if (structured && ((firstChoice?["finish_reason"] is JValue { Type: JTokenType.String } reason
+                && reason.Value<string>() != "stop") || message?["refusal"] is JToken { Type: not JTokenType.Null }))
+                throw new InvalidSubtitleReplyException("结构化字幕输出被截断或拒绝。");
             string? translated = content?.Type == JTokenType.String ? content.Value<string>()?.Trim() : null;
+            if (structured && string.IsNullOrWhiteSpace(translated))
+                throw new InvalidSubtitleReplyException("未收到结构化字幕译文。");
             if (string.IsNullOrWhiteSpace(translated))
                 throw new KnownException("服务没有返回可用的翻译文本；请检查模型和接口类型。");
             var tokens = (reply["usage"] as JObject)?["completion_tokens"];
@@ -89,6 +105,8 @@ internal static class OpenAIConnection
         }
         catch (JsonException)
         {
+            if (structured)
+                throw new InvalidSubtitleReplyException("字幕服务未返回有效的 JSON。");
             throw new KnownException("服务没有返回有效的 JSON；请检查请求地址和接口类型。");
         }
     }

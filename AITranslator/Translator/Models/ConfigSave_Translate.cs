@@ -1,6 +1,5 @@
 ﻿using AITranslator.Translator.TranslateData;
 using AITranslator.View.Models;
-using CommunityToolkit.Mvvm.ComponentModel;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -38,5 +37,8 @@ namespace AITranslator.Translator.Models
         /// 当前任务状态
         /// </summary>
         public TaskState State { get; set; }
+        // Missing on old tasks: keep their positional artifacts in legacy mode.
+        public bool PreserveSrtIds { get; set; }
+        public bool StructuredSrt { get; set; }
     }
 }

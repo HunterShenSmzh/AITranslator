@@ -43,10 +43,10 @@ internal class OpenAICommunicator : ICommunicator
         speed = 0;
         postData.messages = [.. headers, .. histories, new ExampleDialogue("user", inputText)];
         postData.model = _model;
-        string payload = OpenAIConnection.BuildPayload(postData, _extra);
+        string payload = OpenAIConnection.BuildPayload(postData, _extra, postData.StructuredFormat);
         try
         {
-            var result = TranslateAsync(payload, _cts.Token).GetAwaiter().GetResult();
+            var result = TranslateAsync(payload, postData.StructuredFormat is not null, _cts.Token).GetAwaiter().GetResult();
             speed = result.Speed;
             return result.Content;
         }
@@ -56,7 +56,7 @@ internal class OpenAICommunicator : ICommunicator
         }
     }
 
-    private async Task<(string Content, double Speed)> TranslateAsync(string payload, CancellationToken token)
+    private async Task<(string Content, double Speed)> TranslateAsync(string payload, bool structured, CancellationToken token)
     {
         for (int attempt = 1; ; attempt++)
         {
@@ -71,11 +71,13 @@ internal class OpenAICommunicator : ICommunicator
                 if (response.IsSuccessStatusCode)
                 {
                     string json = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
-                    var result = OpenAIConnection.ParseReply(json);
+                    var result = OpenAIConnection.ParseReply(json, structured);
                     return (result.Content, result.CompletionTokens / Math.Max(0.001, watch.Elapsed.TotalSeconds));
                 }
 
                 error = OpenAIConnection.StatusMessage(response.StatusCode);
+                if (structured && response.StatusCode == System.Net.HttpStatusCode.BadRequest)
+                    error += " 若此模型不支持 JSON Schema，请关闭任务设置里的「保留字幕换行」。";
                 if (!OpenAIConnection.ShouldRetry(response.StatusCode))
                     throw new KnownException(error);
 

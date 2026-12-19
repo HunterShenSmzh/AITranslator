@@ -206,7 +206,7 @@ namespace AITranslator.Translator.Translation
                                     TppTranslateData.Clear(_translationTask.DicName, cleanTemplatePath, token);
                                     break;
                                 case TranslateDataType.Srt:
-                                    SrtTranslateData.Clear(_translationTask.DicName, cleanTemplatePath, token);
+                                    SrtTranslateData.Clear(_translationTask.DicName, cleanTemplatePath, token, _translationTask.PreserveSrtIds);
                                     break;
                                 case TranslateDataType.Txt:
                                     TxtTranslateData.Clear(_translationTask.DicName, cleanTemplatePath, token);
@@ -485,7 +485,7 @@ namespace AITranslator.Translator.Translation
         /// <param name="frequencyPenalty">频率惩罚</param>
         /// <returns>翻译完成的字符串</returns>
         /// <exception cref="KnownException">出现的已知错误</exception>
-        internal string TryTranslate(string str, string prompt_with_text, bool useHistory, TryTranslateType type)
+        internal string TryTranslate(string str, string prompt_with_text, bool useHistory, TryTranslateType type, Newtonsoft.Json.Linq.JObject? schema = null)
         {
             ExampleDialogue[] headers = _example[..^1];
             ExampleDialogue[] histories = useHistory ? _history.ToArray() : Array.Empty<ExampleDialogue>();
@@ -502,6 +502,18 @@ namespace AITranslator.Translator.Translation
             postData.top_p = param.TopP;
             postData.presence_penalty = param.PresencePenalty;
             postData.stop = param.Stops.ToArray();
+
+            if (schema != null)
+            {
+                if (_communicator is not OpenAICommunicator)
+                    throw new KnownException("当前加载器不支持 JSON Schema；请关闭任务设置里的「保留字幕换行」。");
+                postData.StructuredFormat = schema;
+                // Do not feed plain assistant examples/history into the JSON output path.
+                histories = [];
+                var system = string.Join("\n\n", headers.Where(e => e.role == "system").Select(e => e.content)
+                    .Append(StructuredSubtitle.Instruction));
+                headers = [ExampleDialogue.System(system)];
+            }
 
             string str_result = _communicator!.Translate(postData, headers, histories, $"{prompt_with_text}{str}", out double speed);
             _translationTask.Speed = speed;

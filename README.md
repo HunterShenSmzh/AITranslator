@@ -69,3 +69,11 @@ dotnet run --project tests/ApiSmoke
 升级时把新版本解压到另一个目录再导入。切换或回退前先在模型页卸载；换版本不会覆盖旧目录或改动外部 API 配置。CPU、CUDA、Vulkan 需要匹配的官方包和运行库。应用自身的检查更新仍指向原项目，不是 fork 预览或 llama-server 的更新渠道。
 
 自动验证：`dotnet run --project tests/ApiSmoke`；如有可信解压包和 GGUF，可加 `-- --managed-llama <llama-server.exe完整路径> <模型完整路径>` 验证加载、取消、实译、卸载和重载。此检查不启动 Windows 界面，也不花在线 API 额度。
+
+### SRT 保留换行（可选）
+
+新建 SRT 任务，在任务卡片的设置里勾选「保留字幕换行（JSON Schema）」后再开始。程序保留原字幕编号、顺序和时间轴，模型只翻译逐行文字。格式不对会按模板的重试参数重试；再次失败会保留原字幕作为待修正内容，不会把错误 JSON 写入字幕。旧任务及旧产物不迁移。
+
+内置 llama-server 或其他支持 Chat Completions JSON Schema 的接口可使用此模式。DeepSeek 的 Chat Completions JSON 对象模式不是同一个接口能力；不支持时取消勾选，按旧方式继续。结构化模式会忽略分段停止词，并使用模板的输出令牌上限；长字幕若被截断，可以调大单句/重试上限。不保证播放器专有标记或文件原始换行编码完全不变。
+
+回归检查：`dotnet run --project tests/ApiSmoke`，包含非连续编号、清理、重试、失败文件载入和合并。也可使用上面的 `--managed-llama` 参数运行本地真实字幕请求。
