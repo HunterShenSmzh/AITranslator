@@ -39,9 +39,55 @@ internal static class SubtitleSmoke
         Check((string?)legacyPayload["response_format"]?["type"] == "json_object", "legacy extras unchanged");
         var oldConfig = JsonConvert.DeserializeObject<ConfigSave_Translate>("{}")!;
         Check(!oldConfig.PreserveSrtIds && !oldConfig.StructuredSrt, "old saved tasks default to legacy");
+        WorkbenchSnapshots();
         RunScenario(false);
         RunScenario(true);
         Console.WriteLine("SRT import, actual cleanup, request schema, retries, checkpoint reload and export passed.");
+    }
+
+    private static void WorkbenchSnapshots()
+    {
+        using var fixture = new SubtitleFixture();
+        var data = fixture.Data;
+        var source = data.Dic_Source!;
+        source[31] = new SrtData(["00:00:09,000 --> 00:00:10,000", "filtered"]);
+        var good = data.Dic_Successful!;
+        var bad = data.Dic_Failed!;
+        var cleaned = data.Dic_Cleaned!;
+        var first = source[7].Clone(); first.Text = "车站在哪？\n北口。"; good[7] = first;
+        var fallback = source[19].Clone(); bad[19] = fallback;
+        SrtWorkbenchSnapshot Capture(int? current = null, bool retry = false, bool exported = false) =>
+            SrtWorkbenchSnapshot.Capture(source, cleaned, good, bad, true, exported, current, retry);
+
+        var failed = Capture();
+        Check(failed.SourceCount == 3 && failed.EligibleCount == 2 && failed.FilteredCount == 1 &&
+            failed.VerifiedCount == 1 && failed.FailedCount == 1 && failed.PendingCount == 0, "separate workbench counts");
+        Check(failed.ProcessedPercent == 100 && failed.VerifiedPercent == 50 && !failed.Exported, "processed is not verified/exported");
+        Check(failed.Rows.Single(r => r.Id == 31).Status == SrtCueStatus.Filtered, "filtered cue visible");
+        Check(failed.Rows.Single(r => r.Id == 19).Status == SrtCueStatus.NeedsReview, "fallback not verified");
+        data.ClearFailedData();
+        var retrying = Capture(19, true);
+        Check(retrying.PendingCount == 1 && retrying.FailedCount == 0 && retrying.VerifiedCount == 1 &&
+            retrying.Rows.Single(r => r.Id == 19).Status == SrtCueStatus.Retrying, "retry clears stale failure before response");
+        Check(retrying.WithoutActive().Rows.Single(r => r.Id == 19).Status == SrtCueStatus.Pending, "pause resets active cue");
+        Check(failed.FailedCount == 1 && failed.Rows.Single(r => r.Id == 19).Status == SrtCueStatus.NeedsReview, "old snapshot immutable");
+        var second = source[19].Clone(); second.Text = "请过桥。"; good[19] = second;
+        var success = Capture();
+        Check(success.VerifiedCount == 2 && success.VerifiedPercent == 100 && !success.Exported, "success distinct from export");
+        Check(Capture(exported: true).Exported, "export indicator explicit");
+        second.Text = "new text";
+        Check(success.Rows.Single(r => r.Id == 19).Translation == "请过桥。", "no mutable cue in snapshot");
+        good.Clear(); bad.Clear(); cleaned.Clear();
+        var empty = Capture();
+        Check(empty.FilteredCount == 3 && empty.EligibleCount == 0 && empty.ProcessedPercent == 100 &&
+            empty.VerifiedPercent == 0 && data.GetProgress() == 100, "all-filtered denominator is finite");
+        var legacySource = new Dictionary<int, SrtData> { [1] = source[7], [2] = source[19] };
+        var legacyCleaned = new Dictionary<int, SrtData> { [1] = source[19] };
+        var legacyResult = new Dictionary<int, SrtData> { [1] = new SrtData([source[19].Time, "请过桥。"]) };
+        var legacy = SrtWorkbenchSnapshot.Capture(legacySource, legacyCleaned, legacyResult, bad, false);
+        Check(legacy.Rows.Count == 1 && legacy.Rows[0].Original == source[19].Text && legacy.FilteredCount == 1,
+            "legacy reindexed cue never joined to original ID");
+        Console.WriteLine("SRT workbench count, immutable snapshots, retry transitions, legacy mapping passed.");
     }
 
     private static bool DecodeBad(string json)
@@ -86,7 +132,17 @@ internal static class SubtitleSmoke
         Check(fixture.Data.Dic_Successful!.ContainsKey(19) != failed && fixture.Data.Dic_Failed!.ContainsKey(19) == failed, "failure not success");
         if (failed)
             Check(fixture.Data.Dic_Failed![19].Text == "橋を渡ってください。", "failed file stores original, not invalid JSON");
+        var beforeExport = SrtWorkbenchSnapshot.ReadSaved("job", "translated.srt", true, false);
+        Check(beforeExport.VerifiedCount == (failed ? 1 : 2) && beforeExport.FailedCount == (failed ? 1 : 0)
+            && !beforeExport.Exported, "preview counts reflect actual saved files");
+        var successfulFile = PublicParams.GetFileName("job", "translated.srt", TranslateDataType.Srt, GenerateFileType.Successful);
+        var backup = Path.Combine(Path.GetDirectoryName(successfulFile)!, Path.GetFileNameWithoutExtension(successfulFile) + "_bak.srt");
+        File.WriteAllText(backup, "not a subtitle");
+        SrtWorkbenchSnapshot.ReadSaved("job", "translated.srt", true, false);
+        Check(File.ReadAllText(backup) == "not a subtitle", "preview does not invoke destructive backup recovery");
+        File.Delete(backup);
         var final = fixture.Export();
+        Check(SrtWorkbenchSnapshot.ReadSaved("job", "translated.srt", true, true).Exported, "saved export flag confirmed independently");
         Check(final[7].Text == "车站在哪里？\n在北口。" && final[19].Text == (failed ? "橋を渡ってください。" : "请过桥。"), "merged edited text/repair placeholder");
     }
 

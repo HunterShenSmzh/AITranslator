@@ -14,6 +14,7 @@
     <Compile Include="../../AITranslator/Translator/Models/ConfigSave_Translate.cs" />
     <Compile Include="../../AITranslator/Translator/Translation/StructuredSubtitle.cs" />
     <Compile Include="../../AITranslator/Translator/TranslateData/SrtData.cs" />
+    <Compile Include="../../AITranslator/Translator/TranslateData/SrtWorkbenchSnapshot.cs" />
     <Compile Include="../../AITranslator/Translator/TranslateData/ITranslateData.cs" />
     <Compile Include="../../AITranslator/Translator/TranslateData/SrtTranslateData.cs" />
     <Compile Include="../../AITranslator/Translator/Persistent/SrtPersister.cs" />

@@ -159,7 +159,18 @@ namespace AITranslator.Translator.Translation
         internal void CalculateProgress()
         {
             _translationTask.Progress = TranslateData.GetProgress();
+            PublishSrtSnapshot();
             _translationTask.SaveConfig(TaskState.Pause);
+        }
+
+        internal bool IsSrtRetryPass { get; private set; }
+
+        internal void PublishSrtSnapshot(int? activeId = null, bool retrying = false, bool exported = false)
+        {
+            if (TranslateData is SrtTranslateData srt)
+                _translationTask.SetSrtSnapshot(SrtWorkbenchSnapshot.Capture(
+                    srt.Dic_Source!, srt.Dic_Cleaned, srt.Dic_Successful!, srt.Dic_Failed!,
+                    _translationTask.PreserveSrtIds, exported, activeId, retrying || IsSrtRetryPass));
         }
 
         /// <summary>
@@ -229,6 +240,7 @@ namespace AITranslator.Translator.Translation
                     //创建连接客户端，设置超时时间10分钟
                     _communicator = CommunicatorFactory.Create(ViewModelManager.ViewModel.Communicator);
                     TranslateData.GetUntranslatedData();
+                    if (Type == TranslateDataType.Srt) CalculateProgress();
                     _history.Clear();
                     LoadHistory();
                     Translate();
@@ -257,9 +269,16 @@ namespace AITranslator.Translator.Translation
                                 ViewModelManager.WriteLine($"[{DateTime.Now:G}]开始第{i + 1}次重翻失败部分");
                                 //重新翻译失败部分
                                 TranslateData.ClearFailedData();
+                                // Persist the cleared SRT failure set before retrying (including on restart).
+                                if (Type == TranslateDataType.Srt)
+                                {
+                                    SaveFailedFile();
+                                    CalculateProgress();
+                                }
                                 TranslateData.GetUntranslatedData();
-                                Translate();
-                                SaveFiles();
+                                IsSrtRetryPass = Type == TranslateDataType.Srt;
+                                try { Translate(); SaveFiles(); }
+                                finally { IsSrtRetryPass = false; }
                             }
                         }
 
@@ -366,6 +385,8 @@ namespace AITranslator.Translator.Translation
             _cts.Dispose();
             _communicator?.Dispose();
             _task = null;
+            // Do not report unpersisted results on a failed save; keep last committed snapshot.
+            if (save) PublishSrtSnapshot();
 
             ViewModelManager.WriteLine($"[{DateTime.Now:G}]{error} 翻译暂停");
             if (isKnownError)

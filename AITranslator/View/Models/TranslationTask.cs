@@ -107,6 +107,10 @@ namespace AITranslator.View.Models
         [ObservableProperty]
         public TranslateDataType translateType;
 
+        private SrtWorkbenchSnapshot? _srtSnapshot;
+        public SrtWorkbenchSnapshot? SrtSnapshot => Volatile.Read(ref _srtSnapshot);
+        internal void SetSrtSnapshot(SrtWorkbenchSnapshot value) => Volatile.Write(ref _srtSnapshot, value);
+
         public bool PreserveSrtIds { get; private set; }
         public bool StructuredSrt { get; set; }
 
@@ -186,6 +190,7 @@ namespace AITranslator.View.Models
         {
             _translator.Stoped -= _translator_Stoped;
             Speed = 0;
+            if (SrtSnapshot is { } snapshot && e.IsPause == true) SetSrtSnapshot(snapshot.WithoutActive());
             if (ViewModelManager.ViewModel.ActiveTask == this)
                 ViewModelManager.ViewModel.ActiveTask = null;
 
@@ -485,6 +490,17 @@ namespace AITranslator.View.Models
                 });
         }
 
+
+        private Window_SrtWorkbench? _workbench;
+        [RelayCommand]
+        private void OpenSrtWorkbench()
+        {
+            if (TranslateType != TranslateDataType.Srt) return;
+            if (_workbench is not null) { _workbench.Activate(); return; }
+            _workbench = new Window_SrtWorkbench(this) { Owner = Application.Current.MainWindow };
+            _workbench.Closed += (_, _) => _workbench = null;
+            _workbench.Show();
+        }
 
         [RelayCommand]
         private void TransConfig()

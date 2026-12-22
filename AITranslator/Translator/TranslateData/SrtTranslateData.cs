@@ -103,7 +103,9 @@ namespace AITranslator.Translator.TranslateData
         {
             if (!IsCleaned)
                 return 0;
-            return (Dic_Successful.Count + Dic_Failed.Count) / (double)Dic_Cleaned.Count * 100;
+            int total = Dic_Cleaned!.Count;
+            if (total == 0) return 100;
+            return Dic_Cleaned.Keys.Count(key => Dic_Successful!.ContainsKey(key) || Dic_Failed!.ContainsKey(key)) / (double)total * 100;
         }
 
         public static void Clear(string dicName, string clearTemplatePath, CancellationToken token) =>

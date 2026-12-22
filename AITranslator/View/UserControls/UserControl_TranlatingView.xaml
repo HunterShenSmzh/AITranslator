@@ -25,10 +25,22 @@
         </ListBox.ItemContainerStyle>
         <ListBox.ItemTemplate>
             <DataTemplate DataType="{x:Type vm:TranslationTask}">
-                <Border Padding="5" BorderBrush="Gray" BorderThickness="1" CornerRadius="3" Height="52" Width="{calc:Binding '(ActualWidth - 10) less 0 ? 0 : (ActualWidth - 10)',ElementName=list_UnfinishedTasks}">
+                <Border Padding="5" BorderBrush="Gray" BorderThickness="1" CornerRadius="3" MinHeight="52" Width="{calc:Binding '(ActualWidth - 10) less 0 ? 0 : (ActualWidth - 10)',ElementName=list_UnfinishedTasks}">
                     <DockPanel>
                         <ProgressBar VerticalAlignment="Bottom" Height="4" DockPanel.Dock="Bottom" Foreground="MediumPurple" BorderThickness="0" Value="{Binding Progress}" Maximum="100" Background="#1CFFFFFF"/>
 
+                        <controls:ViewButton DockPanel.Dock="Bottom" Content="字幕工作台" Height="20" Margin="0,3,0,3" HorizontalAlignment="Left" Padding="6,0" Command="{Binding OpenSrtWorkbenchCommand}">
+                            <controls:ViewButton.Style>
+                                <Style TargetType="{x:Type controls:ViewButton}" BasedOn="{StaticResource {x:Type controls:ViewButton}}">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding TranslateType}" Value="Srt">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </controls:ViewButton.Style>
+                        </controls:ViewButton>
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
                             <controls:ViewButton Margin="0,0,2,0" Width="24" Height="24" EnableAnimation="Horizontal" IsEnabled="{Binding State,Converter={StaticResource TaskStateToEnable},ConverterParameter='Set'}" Visibility="{calc:Binding 'Opacity != 0',FalseToVisibility=Collapsed,RelativeSource={RelativeSource Mode=Self}}" ToolTip="设置翻译参数" Command="{Binding TransConfigCommand}">
                                 <Button.Content>

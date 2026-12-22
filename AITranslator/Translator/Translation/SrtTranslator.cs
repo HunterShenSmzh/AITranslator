@@ -51,6 +51,7 @@ namespace AITranslator.Translator.Translation
             foreach (var kv in Data.Dic_NotTranslated)
             {
                 int key = kv.Key;
+                PublishSrtSnapshot(key);
                 SrtData value = kv.Value;
                 string source = value.Text;
 
@@ -69,6 +70,7 @@ namespace AITranslator.Translator.Translation
                 {
                     ViewModelManager.WriteLine($"\r\n" + source + "\r\n" + "    ⬇" + "\r\n" + result_single);
                     ViewModelManager.WriteLine($"[{DateTime.Now:G}]{error}，正在尝试重新翻译...");
+                    PublishSrtSnapshot(key, retrying: true);
                     result_single = Translate_NoResetNewline(source, true, TryTranslateType.Retry);
                     if (!Verification(source, result_single, out error))
                     {
@@ -106,7 +108,11 @@ namespace AITranslator.Translator.Translation
                     (_example.Length == 0 ? "" : _example[^1].content) + "\nSubtitle JSON: ", false,
                     retry ? TryTranslateType.Retry : TryTranslateType.Single, StructuredSubtitle.Format()),
                 translated => Verification(source, translated, out var error) ? null : error,
-                reason => ViewModelManager.WriteLine($"字幕 {id}：{reason}，正在重试。"));
+                reason =>
+                {
+                    PublishSrtSnapshot(id, retrying: true);
+                    ViewModelManager.WriteLine($"字幕 {id}：{reason}，正在重试。");
+                });
 
             var cue = original.Clone();
             cue.Text = result.Text;
@@ -137,6 +143,7 @@ namespace AITranslator.Translator.Translation
                     PublicParams.GetFileName(Data, GenerateFileType.Merged));
                 _translationTask.State = TaskState.Completed;
                 _translationTask.SaveConfig();
+                PublishSrtSnapshot(exported: true);
                 return;
             }
             Dictionary<int, SrtData> dic_Merge = new Dictionary<int, SrtData>();
@@ -158,6 +165,7 @@ namespace AITranslator.Translator.Translation
             SrtPersister.Save(keyValuePairs, PublicParams.GetFileName(Data, GenerateFileType.Merged));
             _translationTask.State = TaskState.Completed;
             _translationTask.SaveConfig();
+            PublishSrtSnapshot(exported: true);
         }
 
 

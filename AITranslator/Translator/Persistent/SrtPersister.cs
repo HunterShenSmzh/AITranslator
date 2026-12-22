@@ -92,6 +92,9 @@ namespace AITranslator.Translator.Persistent
         }
 
 
+        // Preview saved files without invoking the backup recovery (which can move/delete files).
+        internal static Dictionary<int, SrtData> ReadOnly(string path) => ReadData(path);
+
         static Dictionary<int, SrtData> ReadData(string path)
         {
             string[] srtStrings = File.ReadAllText(path).Replace("\r\n", "\n").Split("\n\n");
