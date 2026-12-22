@@ -37,6 +37,13 @@ public sealed record SrtWorkbenchSnapshot(
             ? row with { Status = SrtCueStatus.Pending } : row).ToArray())
     };
 
+    public SrtWorkbenchSnapshot ForRetry() => this with
+    {
+        FailedCount = 0, Exported = false,
+        Rows = Array.AsReadOnly(Rows.Select(row => row.Status == SrtCueStatus.NeedsReview
+            ? row with { Status = SrtCueStatus.Pending, Translation = "" } : row).ToArray())
+    };
+
     // Call only when the worker is not active. This reads primary saved files and never invokes backup recovery.
     public static SrtWorkbenchSnapshot ReadSaved(string folder, string fileName, bool preservesIds, bool completed)
     {

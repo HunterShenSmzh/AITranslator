@@ -428,6 +428,13 @@ namespace AITranslator.View.Models
             ExpandedFuncs.TryExceptions(() =>
             {
                 File.Delete(PublicParams.GetFileName(DicName, TranslateType, GenerateFileType.Failed));
+                // If another job is running this one can remain queued; do not show deleted failures.
+                if (SrtSnapshot is { } snapshot)
+                {
+                    var retry = snapshot.ForRetry();
+                    SetSrtSnapshot(retry);
+                    Progress = retry.ProcessedPercent;
+                }
                 State = TaskState.Pause;
             });
 

@@ -65,6 +65,9 @@ internal static class SubtitleSmoke
         Check(failed.ProcessedPercent == 100 && failed.VerifiedPercent == 50 && !failed.Exported, "processed is not verified/exported");
         Check(failed.Rows.Single(r => r.Id == 31).Status == SrtCueStatus.Filtered, "filtered cue visible");
         Check(failed.Rows.Single(r => r.Id == 19).Status == SrtCueStatus.NeedsReview, "fallback not verified");
+        var queuedRetry = failed.ForRetry();
+        Check(queuedRetry.VerifiedCount == 1 && queuedRetry.FailedCount == 0 && queuedRetry.PendingCount == 1 &&
+            queuedRetry.Rows.Single(r => r.Id == 19).Translation == "", "manual retry clears stale failed result while queued");
         data.ClearFailedData();
         var retrying = Capture(19, true);
         Check(retrying.PendingCount == 1 && retrying.FailedCount == 0 && retrying.VerifiedCount == 1 &&
