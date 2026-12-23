@@ -147,6 +147,17 @@ internal static class SubtitleSmoke
         var final = fixture.Export();
         Check(SrtWorkbenchSnapshot.ReadSaved("job", "translated.srt", true, true).Exported, "saved export flag confirmed independently");
         Check(final[7].Text == "车站在哪里？\n在北口。" && final[19].Text == (failed ? "橋を渡ってください。" : "请过桥。"), "merged edited text/repair placeholder");
+        if (failed)
+        {
+            // Simulate an inactive workbench opened after restart, then a queued manual retry.
+            // The task publishes ForRetry from the saved checkpoint and deletes only the failed file.
+            var queued = SrtWorkbenchSnapshot.ReadSaved("job", "translated.srt", true, false).ForRetry();
+            File.Delete(PublicParams.GetFileName("job", "translated.srt", TranslateDataType.Srt, GenerateFileType.Failed));
+            var reopened = SrtWorkbenchSnapshot.ReadSaved("job", "translated.srt", true, false);
+            Check(queued.Rows.SequenceEqual(reopened.Rows) && queued.VerifiedCount == 1 &&
+                queued.PendingCount == 1 && queued.FailedCount == 0 && queued.Rows.Single(r => r.Id == 19).Translation == "",
+                "saved manual retry and reopened view agree while queued");
+        }
     }
 
     internal static async Task RunLive(string executable, string modelPath)

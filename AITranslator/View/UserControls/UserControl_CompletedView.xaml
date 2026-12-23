@@ -28,6 +28,20 @@
                     <DockPanel>
                         <Rectangle VerticalAlignment="Bottom" Height="4" DockPanel.Dock="Bottom" Fill="MediumPurple"/>
 
+                        <TextBlock DockPanel.Dock="Bottom" Margin="0,3,0,3" FontSize="11" Foreground="LightGray"
+                                   TextWrapping="Wrap" Text="{Binding ProgressSummary.StatusText}"
+                                   ToolTip="已处理包含待修正项；已校验才是通过规则的结果。">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ProgressSummary}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
                         <controls:ViewButton DockPanel.Dock="Bottom" Content="字幕工作台" Height="20" Margin="0,3,0,3" HorizontalAlignment="Left" Padding="6,0" Command="{Binding OpenSrtWorkbenchCommand}">
                             <controls:ViewButton.Style>
                                 <Style TargetType="{x:Type controls:ViewButton}" BasedOn="{StaticResource {x:Type controls:ViewButton}}">

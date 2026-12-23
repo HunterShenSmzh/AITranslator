@@ -116,6 +116,7 @@ using (var api = Create(null, null, async (_, token) =>
 }
 CheckVersionStore();
 SubtitleSmoke.Run();
+TranslationRecoverySmoke.Run();
 Console.WriteLine("API and version store smoke checks passed.");
 
 if (args is ["--managed-llama", var executable, var modelPath])
@@ -231,7 +232,7 @@ static void CheckVersionStore()
 static void ExpectMissing(Action run)
 {
     try { run(); }
-    catch (FileNotFoundException) { return; }
+    catch (System.IO.FileNotFoundException) { return; }
     throw new Exception("Expected missing executable.");
 }
 

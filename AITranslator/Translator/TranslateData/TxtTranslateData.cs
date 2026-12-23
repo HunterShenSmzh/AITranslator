@@ -11,7 +11,6 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using System.Windows.Input;
 
 namespace AITranslator.Translator.TranslateData
 {
@@ -104,12 +103,7 @@ namespace AITranslator.Translator.TranslateData
             Dic_Failed.Clear();
         }
             
-        public double GetProgress()
-        {
-            if (!IsCleaned)
-                return 0;
-            return (Dic_Successful.Count + Dic_Failed.Count) / (double)List_Cleaned.Count * 100;
-        }
+        public double GetProgress() => NonSrtProgress.FromData(this).ProcessedPercent;
 
         public static void Clear(string dicName, string clearTemplatePath, CancellationToken token)
         {

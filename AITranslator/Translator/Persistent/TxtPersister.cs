@@ -40,7 +40,7 @@ namespace AITranslator.Translator.Persistent
                 else
                     strSource = ReadNovel(fileName);
 
-                return strSource.Split("\n").Select(s => s.Trim()).Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
+                return SplitLines(strSource);
             }
             catch (IOException err)
             {
@@ -82,6 +82,11 @@ namespace AITranslator.Translator.Persistent
                 throw new FileSaveException($"\r\n以下文件中的一个或多个被拒绝访问，请确保文件未被占用：\r\n[{fileBakName}]\r\n[{fileName}]\r\n");
             }
         }
+
+        public static List<string> ReadOnly(string filePath) => SplitLines(ReadNovel(filePath));
+
+        private static List<string> SplitLines(string text) =>
+            text.Split("\n").Select(s => s.Trim()).Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
 
         static string ReadNovel(string filenameTxt)
         {

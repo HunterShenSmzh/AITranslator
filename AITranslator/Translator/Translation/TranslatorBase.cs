@@ -16,8 +16,6 @@ using AITranslator.Translator.TranslateData;
 using AITranslator.Translator.Communicator;
 using static System.Runtime.InteropServices.JavaScript.JSType;
 using System.Diagnostics;
-using System.Windows.Markup;
-using AITranslator.Mail;
 using AITranslator.Translator.PostData;
 using Microsoft.CodeAnalysis.Scripting;
 using AITranslator.Translator.Pretreatment;
@@ -158,12 +156,24 @@ namespace AITranslator.Translator.Translation
         /// </summary>
         internal void CalculateProgress()
         {
-            _translationTask.Progress = TranslateData.GetProgress();
-            PublishSrtSnapshot();
+            if (Type == TranslateDataType.Srt)
+            {
+                _translationTask.Progress = TranslateData.GetProgress();
+                PublishSrtSnapshot();
+            }
+            else PublishNonSrtProgress();
             _translationTask.SaveConfig(TaskState.Pause);
         }
 
-        internal bool IsSrtRetryPass { get; private set; }
+        internal void PublishNonSrtProgress(bool exported = false)
+        {
+            var summary = NonSrtProgress.FromData(TranslateData, exported) with { Retrying = _retryPass && !exported };
+            _translationTask.Progress = summary.ProcessedPercent;
+            _translationTask.ProgressSummary = summary;
+        }
+
+        private bool _retryPass;
+        internal bool IsSrtRetryPass => _retryPass && Type == TranslateDataType.Srt;
 
         internal void PublishSrtSnapshot(int? activeId = null, bool retrying = false, bool exported = false)
         {
@@ -240,7 +250,7 @@ namespace AITranslator.Translator.Translation
                     //创建连接客户端，设置超时时间10分钟
                     _communicator = CommunicatorFactory.Create(ViewModelManager.ViewModel.Communicator);
                     TranslateData.GetUntranslatedData();
-                    if (Type == TranslateDataType.Srt) CalculateProgress();
+                    CalculateProgress();
                     _history.Clear();
                     LoadHistory();
                     Translate();
@@ -269,16 +279,18 @@ namespace AITranslator.Translator.Translation
                                 ViewModelManager.WriteLine($"[{DateTime.Now:G}]开始第{i + 1}次重翻失败部分");
                                 //重新翻译失败部分
                                 TranslateData.ClearFailedData();
-                                // Persist the cleared SRT failure set before retrying (including on restart).
-                                if (Type == TranslateDataType.Srt)
+                                // Persist the cleared failure set before retrying, including on restart.
+                                SaveFailedFile();
+                                _retryPass = true;
+                                try
                                 {
-                                    SaveFailedFile();
                                     CalculateProgress();
+                                    TranslateData.GetUntranslatedData();
+                                    Translate();
+                                    SaveFiles();
                                 }
-                                TranslateData.GetUntranslatedData();
-                                IsSrtRetryPass = Type == TranslateDataType.Srt;
-                                try { Translate(); SaveFiles(); }
-                                finally { IsSrtRetryPass = false; }
+                                finally { _retryPass = false; }
+                                if (Type != TranslateDataType.Srt) PublishNonSrtProgress();
                             }
                         }
 
@@ -385,8 +397,14 @@ namespace AITranslator.Translator.Translation
             _cts.Dispose();
             _communicator?.Dispose();
             _task = null;
+            if (_translationTask.ProgressSummary is { Retrying: true } prior)
+                _translationTask.ProgressSummary = prior with { Retrying = false };
             // Do not report unpersisted results on a failed save; keep last committed snapshot.
-            if (save) PublishSrtSnapshot();
+            if (save)
+            {
+                if (Type == TranslateDataType.Srt) PublishSrtSnapshot();
+                else PublishNonSrtProgress();
+            }
 
             ViewModelManager.WriteLine($"[{DateTime.Now:G}]{error} 翻译暂停");
             if (isKnownError)
@@ -536,9 +554,20 @@ namespace AITranslator.Translator.Translation
                 headers = [ExampleDialogue.System(system)];
             }
 
-            string str_result = _communicator!.Translate(postData, headers, histories, $"{prompt_with_text}{str}", out double speed);
-            _translationTask.Speed = speed;
-            return str_result;
+            bool singleRetry = Type != TranslateDataType.Srt && type == TryTranslateType.Retry && !_retryPass;
+            if (singleRetry && _translationTask.ProgressSummary is { } summary)
+                _translationTask.ProgressSummary = summary with { Retrying = true };
+            try
+            {
+                string str_result = _communicator!.Translate(postData, headers, histories, $"{prompt_with_text}{str}", out double speed);
+                _translationTask.Speed = speed;
+                return str_result;
+            }
+            finally
+            {
+                if (singleRetry && _translationTask.ProgressSummary is { } current)
+                    _translationTask.ProgressSummary = current with { Retrying = false };
+            }
         }
 
         ConfigSave_TranslatePrams? GetTranslatePrams(TryTranslateType type)

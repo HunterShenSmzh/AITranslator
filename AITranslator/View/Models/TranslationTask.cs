@@ -107,6 +107,9 @@ namespace AITranslator.View.Models
         [ObservableProperty]
         public TranslateDataType translateType;
 
+        [ObservableProperty]
+        private NonSrtProgress? progressSummary;
+
         private SrtWorkbenchSnapshot? _srtSnapshot;
         public SrtWorkbenchSnapshot? SrtSnapshot => Volatile.Read(ref _srtSnapshot);
         internal void SetSrtSnapshot(SrtWorkbenchSnapshot value) => Volatile.Write(ref _srtSnapshot, value);
@@ -161,6 +164,7 @@ namespace AITranslator.View.Models
             }
 
             State = TaskState.Initialized;
+            if (TranslateType != TranslateDataType.Srt) ProgressSummary = new(false, 0, 0, 0);
             //创建配置文件
             SaveConfig();
         }
@@ -414,6 +418,21 @@ namespace AITranslator.View.Models
             State = config.State;
             PreserveSrtIds = config.PreserveSrtIds;
             StructuredSrt = PreserveSrtIds && config.StructuredSrt;
+            if (TranslateType != TranslateDataType.Srt)
+            {
+                // On an inactive task, read persisted results rather than trusting the old percentage.
+                // No backup recovery or periodic reads from the UI.
+                try
+                {
+                    ProgressSummary = NonSrtProgress.ReadSaved(DicName, FileName, TranslateType, State == TaskState.Completed);
+                    Progress = ProgressSummary.ProcessedPercent;
+                }
+                catch (Exception)
+                {
+                    ProgressSummary = null;
+                    if (!double.IsFinite(Progress)) Progress = 0;
+                }
+            }
         }
 
         [RelayCommand]
@@ -425,21 +444,30 @@ namespace AITranslator.View.Models
                 Window_Message.ShowDialog("提示", "请先加载模型！");
                 return;
             }
-            ExpandedFuncs.TryExceptions(() =>
+            if (ExpandedFuncs.TryExceptions(() =>
             {
+                // Read the inactive checkpoint even after app restart; the window may have
+                // opened a saved snapshot without publishing it on the task itself.
+                var srt = TranslateType == TranslateDataType.Srt
+                    ? SrtWorkbenchSnapshot.ReadSaved(DicName, FileName, PreserveSrtIds, false) : null;
+                var other = TranslateType != TranslateDataType.Srt
+                    ? NonSrtProgress.ReadSaved(DicName, FileName, TranslateType, false) : null;
                 File.Delete(PublicParams.GetFileName(DicName, TranslateType, GenerateFileType.Failed));
-                // If another job is running this one can remain queued; do not show deleted failures.
-                if (SrtSnapshot is { } snapshot)
+                if (srt is not null)
                 {
-                    var retry = snapshot.ForRetry();
+                    var retry = srt.ForRetry();
                     SetSrtSnapshot(retry);
                     Progress = retry.ProcessedPercent;
                 }
+                else if (other is not null)
+                {
+                    ProgressSummary = other.ForRetry();
+                    Progress = ProgressSummary.ProcessedPercent;
+                }
                 State = TaskState.Pause;
-            });
-
-
-            Start();
+                SaveConfig();
+            }))
+                Start();
         }
 
 

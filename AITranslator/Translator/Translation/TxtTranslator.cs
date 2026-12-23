@@ -4,7 +4,6 @@ using AITranslator.Translator.Persistent;
 using AITranslator.Translator.Tools;
 using AITranslator.Translator.TranslateData;
 using AITranslator.View.Models;
-using AITranslator.View.Windows;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
@@ -14,7 +13,6 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using System.Windows.Resources;
 using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace AITranslator.Translator.Translation
@@ -24,7 +22,7 @@ namespace AITranslator.Translator.Translation
         public override TranslateDataType Type => Data is null ? TranslateDataType.Unknow : Data.Type;
 
         public TxtTranslateData Data => (TranslateData as TxtTranslateData)!;
-        internal override int FailedDataCount => Data.Dic_Failed!.Count;
+        internal override int FailedDataCount => NonSrtProgress.FromData(Data).Failed;
 
         readonly string tempFileExtension = ".json";
         public TxtTranslator(TranslationTask task) : base(task) { }
@@ -35,14 +33,10 @@ namespace AITranslator.Translator.Translation
             int historyCount = _translationTask.TemplateConfigParams.HistoryCount;
             if (historyCount > 0)
             {
-                long endIndex = Data.Dic_Successful.Count - 1 - historyCount;
-                endIndex = endIndex < 0 ? 0 : endIndex;
-                for (int i = Convert.ToInt32(endIndex); i < Data.Dic_Successful.Count; i++)
-                {
-                    KeyValuePair<int, string> str_Translated = Data.Dic_Successful.ElementAt(i);
-                    string str_source = Data.List_Cleaned[str_Translated.Key];
-                    AddHistory(str_source, str_Translated.Value);
-                }
+                var entries = Data.Dic_Successful!.Where(kv => kv.Key >= 0 && kv.Key < Data.List_Cleaned!.Count)
+                    .TakeLast(historyCount);
+                foreach (var kv in entries)
+                    AddHistory(Data.List_Cleaned![kv.Key], kv.Value);
             }
         }
         internal override void Translate()
@@ -152,10 +146,9 @@ namespace AITranslator.Translator.Translation
                                 AddHistory(mergeValues[i], result_single);
                                 ViewModelManager.WriteLine($"\r\n" + mergeValues[i] + "\r\n" + "    ⬇" + "\r\n" + result_single);
                             }
+                            //计算进度
+                            CalculateProgress();
                         }
-
-                        //计算进度
-                        CalculateProgress();
                     }
 
                     //重置合并翻译数据
@@ -183,6 +176,7 @@ namespace AITranslator.Translator.Translation
             }
             TxtPersister.Save(str, PublicParams.GetFileName(Data, GenerateFileType.Merged));
             _translationTask.State = TaskState.Completed;
+            PublishNonSrtProgress(exported: true);
             _translationTask.SaveConfig();
         }
 

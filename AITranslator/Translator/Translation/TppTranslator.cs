@@ -5,26 +5,19 @@ using AITranslator.Translator.Persistent;
 using AITranslator.Translator.Tools;
 using AITranslator.Translator.TranslateData;
 using AITranslator.View.Models;
-using AITranslator.View.Windows;
-using Microsoft.Win32;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
-using System.Security.Policy;
 using System.Text;
 using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Media;
-using System.Windows.Resources;
 using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace AITranslator.Translator.Translation
@@ -35,7 +28,7 @@ namespace AITranslator.Translator.Translation
 
         public TppTranslateData Data => (TranslateData as TppTranslateData)!;
 
-        internal override int FailedDataCount => Data.Dic_Failed!.Count;
+        internal override int FailedDataCount => NonSrtProgress.FromData(Data).Failed;
 
         public TppTranslator(TranslationTask task) : base(task) { }
         internal override void LoadHistory()
@@ -44,13 +37,10 @@ namespace AITranslator.Translator.Translation
             int historyCount = _translationTask.TemplateConfigParams.HistoryCount;
             if (historyCount > 0)
             {
-                long endIndex = Data.Dic_Successful.Count - 1 - historyCount;
-                endIndex = endIndex < 0 ? 0 : endIndex;
-                for (int i = Convert.ToInt32(endIndex); i < Data.Dic_Successful.Count; i++)
-                {
-                    KeyValuePair<string, string> kv = Data.Dic_Successful.ElementAt(i);
-                    AddHistory(kv.Key, kv.Value);
-                }
+                var entries = Data.Dic_Successful!.Where(kv => Data.Dic_Cleaned!.ContainsKey(kv.Key))
+                    .TakeLast(historyCount);
+                foreach (var kv in entries)
+                    AddHistory(Data.Dic_Cleaned![kv.Key]!, kv.Value!);
             }
         }
         internal override void Translate()
@@ -98,7 +88,7 @@ namespace AITranslator.Translator.Translation
                             }
                             else
                             {
-                                Data.Dic_Failed[mergeValues[i]] = result_single;
+                                Data.Dic_Failed[mergeKeys[i]] = result_single;
                                 SaveFailedFile();
                             }
 
@@ -152,6 +142,7 @@ namespace AITranslator.Translator.Translation
             }
             CsvPersister.SaveMergeDicToFolder(PublicParams.GetFileName(Data, GenerateFileType.Merged), dic_Merge);
             _translationTask.State = TaskState.Completed;
+            PublishNonSrtProgress(exported: true);
             _translationTask.SaveConfig();
         }
 
@@ -218,10 +209,8 @@ namespace AITranslator.Translator.Translation
             {
                 ViewModelManager.WriteLine($"\r\n" + source + "\r\n" + "    ⬇" + "\r\n" + translated);
                 ViewModelManager.WriteLine($"[{DateTime.Now:G}]{error}，正在尝试重新翻译...");
-                string reTranslate = Translate_Single(source, false, true);
-                if (Verification(source, translated, out error))
-                    translated = reTranslate;
-                else
+                translated = Translate_Single(source, false, true);
+                if (!Verification(source, translated, out error))
                 {
                     ViewModelManager.WriteLine($"\r\n" + source + "\r\n" + "    ⬇" + "\r\n" + translated);
                     ViewModelManager.WriteLine($"[{DateTime.Now:G}]{error},重试翻译仍未达标，记录到错误列表。");
