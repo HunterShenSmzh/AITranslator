@@ -146,6 +146,7 @@ namespace AITranslator.Translator.Translation
                 _replaces[replace.Key] = replace.Value ?? string.Empty;
 
             //计算当前进度
+            ResetTextWorkbench();
             CalculateProgress();
 
         }
@@ -167,11 +168,20 @@ namespace AITranslator.Translator.Translation
 
         internal void PublishNonSrtProgress(bool exported = false)
         {
+            if (exported) ResetTextWorkbench();
             var summary = NonSrtProgress.FromData(TranslateData, exported) with { Retrying = _retryPass && !exported };
             _translationTask.Progress = summary.ProcessedPercent;
             _translationTask.ProgressSummary = summary;
         }
 
+        private void ResetTextWorkbench()
+        {
+            if (Type != TranslateDataType.Srt) _translationTask.SetTextWorkbench(TextWorkbench.FromData(TranslateData));
+        }
+        internal void MarkTextActive(IEnumerable<string> keys, bool retrying = false) =>
+            _translationTask.TextWorkbench?.MarkActive(keys, retrying || _retryPass);
+        internal void CommitTextRow(string key, bool verified, string? translation) =>
+            _translationTask.TextWorkbench?.Commit(key, verified, translation);
         private bool _retryPass;
         internal bool IsSrtRetryPass => _retryPass && Type == TranslateDataType.Srt;
 
@@ -237,6 +247,7 @@ namespace AITranslator.Translator.Translation
                             }
 
                             TranslateData.ReloadData();
+                            ResetTextWorkbench();
                         }
                         catch (OperationCanceledException)
                         {
@@ -281,6 +292,7 @@ namespace AITranslator.Translator.Translation
                                 TranslateData.ClearFailedData();
                                 // Persist the cleared failure set before retrying, including on restart.
                                 SaveFailedFile();
+                                _translationTask.TextWorkbench?.ClearFailures();
                                 _retryPass = true;
                                 try
                                 {
@@ -399,11 +411,12 @@ namespace AITranslator.Translator.Translation
             _task = null;
             if (_translationTask.ProgressSummary is { Retrying: true } prior)
                 _translationTask.ProgressSummary = prior with { Retrying = false };
+            _translationTask.TextWorkbench?.ClearActive();
             // Do not report unpersisted results on a failed save; keep last committed snapshot.
             if (save)
             {
                 if (Type == TranslateDataType.Srt) PublishSrtSnapshot();
-                else PublishNonSrtProgress();
+                else { ResetTextWorkbench(); PublishNonSrtProgress(); }
             }
 
             ViewModelManager.WriteLine($"[{DateTime.Now:G}]{error} 翻译暂停");

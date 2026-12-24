@@ -62,6 +62,7 @@ namespace AITranslator.Translator.Translation
 
                 if (length > MaxLength || kv.Equals(Data.Dic_NotTranslated.Last()))
                 {
+                    MarkTextActive(mergeKeys.Select(TextWorkbench.TxtKey));
                     string[] results;
                     string sourceData;
                     if (mergeValues.Count == 1)//进行单句翻译
@@ -79,12 +80,14 @@ namespace AITranslator.Translator.Translation
                         for (int i = 0; i < mergeValues.Count; i++)
                         {
                             //单句翻译
+                            MarkTextActive([TextWorkbench.TxtKey(mergeKeys[i])]);
                             string result_single = Translate_NoResetNewline(mergeValues[i], true, TryTranslateType.Single);
                             //检测翻译结果是否通过
                             if (!Verification(mergeValues[i], result_single, out string error))
                             {
                                 ViewModelManager.WriteLine($"\r\n" + mergeValues[i] + "\r\n" + "    ⬇" + "\r\n" + result_single);
                                 ViewModelManager.WriteLine($"[{DateTime.Now:G}]{error}，正在尝试重新翻译...");
+                                MarkTextActive([TextWorkbench.TxtKey(mergeKeys[i])], retrying: true);
                                 result_single = Translate_NoResetNewline(mergeValues[i], true, TryTranslateType.Retry);
                                 if (!Verification(mergeValues[i], result_single, out error))
                                 {
@@ -92,11 +95,13 @@ namespace AITranslator.Translator.Translation
                                     ViewModelManager.WriteLine($"[{DateTime.Now:G}]{error}，重试翻译仍未达标，记录到错误列表。");
                                     Data.Dic_Failed[mergeKeys[i]] = result_single;
                                     SaveFailedFile();
+                                    CommitTextRow(TextWorkbench.TxtKey(mergeKeys[i]), false, result_single);
                                 }
                                 else
                                 {
                                     Data.Dic_Successful[mergeKeys[i]] = result_single;
                                     SaveSuccessfulFile();
+                                    CommitTextRow(TextWorkbench.TxtKey(mergeKeys[i]), true, result_single);
                                     AddHistory(mergeValues[i], result_single);
                                     ViewModelManager.WriteLine($"\r\n" + mergeValues[i] + "\r\n" + "    ⬇" + "\r\n" + result_single);
                                 }
@@ -105,6 +110,7 @@ namespace AITranslator.Translator.Translation
                             {
                                 Data.Dic_Successful[mergeKeys[i]] = result_single;
                                 SaveSuccessfulFile();
+                                CommitTextRow(TextWorkbench.TxtKey(mergeKeys[i]), true, result_single);
                                 AddHistory(mergeValues[i], result_single);
                                 ViewModelManager.WriteLine($"\r\n" + mergeValues[i] + "\r\n" + "    ⬇" + "\r\n" + result_single);
                             }
@@ -118,11 +124,13 @@ namespace AITranslator.Translator.Translation
                         //逐条检测翻译结果是否通过
                         for (int i = 0; i < mergeValues.Count; i++)
                         {
+                            MarkTextActive([TextWorkbench.TxtKey(mergeKeys[i])]);
                             string result_single = results[i];
                             if (!Verification(mergeValues[i], result_single, out string error))
                             {
                                 ViewModelManager.WriteLine($"\r\n" + mergeValues[i] + "\r\n" + "    ⬇" + "\r\n" + result_single);
                                 ViewModelManager.WriteLine($"[{DateTime.Now:G}]{error}，正在尝试重新翻译...");
+                                MarkTextActive([TextWorkbench.TxtKey(mergeKeys[i])], retrying: true);
                                 result_single = Translate_NoResetNewline(mergeValues[i], true, TryTranslateType.Retry);
                                 if (!Verification(mergeValues[i], result_single, out error))
                                 {
@@ -130,11 +138,13 @@ namespace AITranslator.Translator.Translation
                                     ViewModelManager.WriteLine($"[{DateTime.Now:G}]{error}，重试翻译仍未达标，记录到错误列表。");
                                     Data.Dic_Failed[mergeKeys[i]] = result_single;
                                     SaveFailedFile();
+                                    CommitTextRow(TextWorkbench.TxtKey(mergeKeys[i]), false, result_single);
                                 }
                                 else
                                 {
                                     Data.Dic_Successful[mergeKeys[i]] = result_single;
                                     SaveSuccessfulFile();
+                                    CommitTextRow(TextWorkbench.TxtKey(mergeKeys[i]), true, result_single);
                                     AddHistory(mergeValues[i], result_single);
                                     ViewModelManager.WriteLine($"\r\n" + mergeValues[i] + "\r\n" + "    ⬇" + "\r\n" + result_single);
                                 }
@@ -143,6 +153,7 @@ namespace AITranslator.Translator.Translation
                             {
                                 Data.Dic_Successful[mergeKeys[i]] = result_single;
                                 SaveSuccessfulFile();
+                                CommitTextRow(TextWorkbench.TxtKey(mergeKeys[i]), true, result_single);
                                 AddHistory(mergeValues[i], result_single);
                                 ViewModelManager.WriteLine($"\r\n" + mergeValues[i] + "\r\n" + "    ⬇" + "\r\n" + result_single);
                             }

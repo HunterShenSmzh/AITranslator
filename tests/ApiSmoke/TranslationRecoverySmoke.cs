@@ -38,11 +38,14 @@ internal static class TranslationRecoverySmoke
                 "Strs.Clear(); return Strs;");
             Csv(false);
             Csv(true);
-            Kv();
+            Kv(false);
+            Kv(true);
             Txt();
             AutomaticRetry();
+            PauseResume();
             EmptyTasks();
             LargeSummary();
+            LargeWorkbench();
             Console.WriteLine("CSV/KV/TXT actual translator retry, checkpoint and export passed.");
         }
         finally
@@ -78,7 +81,7 @@ internal static class TranslationRecoverySmoke
     private static void Csv(bool matchingBatch)
     {
         var task = TaskFor(TranslateDataType.Tpp, matchingBatch ? "csv-matching" : "csv-fallback", "out");
-        const string text = "駅";
+        const string text = "駅||入口";
         string a = Path.Combine("maps", "a.csv"), b = Path.Combine("events", "b.csv");
         var raw = new Dictionary<string, Dictionary<string, string?>>
         {
@@ -98,6 +101,11 @@ internal static class TranslationRecoverySmoke
         Check(translator._history.Where(x => x.role == "assistant").Select(x => x.content).SequenceEqual(new[] { "OK first" }), "CSV rejected replies excluded from history");
         Check(task.Progress == 100, "CSV processed progress after two attempts");
         CheckSummary(task, false, 1, 1, 0);
+        CheckRows(task, keys[0], keys[1], text, text);
+        var csvPreview = ReadRows(task);
+        Check(csvPreview.Single(row => row.Key == keys[0]).Location == keys[0].Split("||", 2)[0] &&
+            csvPreview.Single(row => row.Key == keys[1]).Location == keys[1].Split("||", 2)[0],
+            "CSV workbench splits only the first separator for file location");
         // Explicit merge still includes failed attempts, with the original keys and their respective paths.
         translator.MergeData();
         var merged = CsvPersister.LoadMergeDicFromFolder(FileFor(task, GenerateFileType.Merged));
@@ -108,38 +116,64 @@ internal static class TranslationRecoverySmoke
         var retry = new TppTranslator(task);
         CheckSummary(task, false, 1, 0, 1);
         retry.LoadHistory();
-        Check(retry._history.First().content!.EndsWith("駅") && !retry._history.First().content!.Contains(".csv"), "CSV resume history uses source text, not file identity");
+        Check(retry._history.First().content!.EndsWith(text) && !retry._history.First().content!.Contains(".csv"), "CSV resume history uses source text, not file identity");
         Translate(retry, "OK second");
         retry.MergeData();
         var final = CsvPersister.LoadMergeDicFromFolder(FileFor(task, GenerateFileType.Merged));
         Check(final[keys[0]] == "OK first" && final[keys[1]] == "OK second", "CSV retry preserves verified text and exports both files");
         CheckSummary(task, true, 2, 0, 0);
+        Check(task.TextWorkbench!.ReadSince(-1).Rows.All(row => row.Status == TextRowStatus.Verified), "CSV retry workbench verified");
     }
 
-    private static void Kv()
+    private static void Kv(bool distinctKey)
     {
-        var task = TaskFor(TranslateDataType.KV, "kv", "out.json");
-        var raw = new Dictionary<string, string> { ["駅"] = "駅", ["橋"] = "橋" };
+        var task = TaskFor(TranslateDataType.KV, distinctKey ? "kv-distinct-key" : "kv", "out.json");
+        const string first = "駅Ａへ";
+        string second = distinctKey ? "別の鍵" : "駅Aへ";
+        var raw = new Dictionary<string, string> { [first] = "駅Ａへ", [second] = "駅Aへ" };
         JsonPersister.Save(raw, FileFor(task, GenerateFileType.Source));
         KVTranslateData.Clear(task.DicName, PublicParams.GetTemplateFilePath("smoke", TemplateType.Clean, "test"), default);
         var translator = new KVTranslator(task);
         Translate(translator, "bad first\nbad second", "OK first", "bad final");
         var saved = new KVTranslateData(task.DicName, task.FileName);
-        Check(saved.Dic_Successful!.Count == 1 && saved.Dic_Successful["駅"] == "OK first", "KV corrected retry preserved");
-        Check(saved.Dic_Failed!.Count == 1 && saved.Dic_Failed["橋"] == "bad final", "KV rejected retry preserved as failed only");
+        Check(saved.Dic_Successful!.Count == 1 && saved.Dic_Successful[first] == "OK first", "KV corrected retry preserved");
+        Check(saved.Dic_Failed!.Count == 1 && saved.Dic_Failed[second] == "bad final", "KV rejected retry preserved as failed only");
         Check(translator._history.Where(x => x.role == "assistant").Select(x => x.content).SequenceEqual(new[] { "OK first" }), "KV rejected replies not in history");
         CheckSummary(task, false, 1, 1, 0);
+        CheckRows(task, first, second, "駅Aへ", "駅Aへ");
+        Check(ReadRows(task).Single(row => row.Key == second).Location == second, "KV key and cleaned display value separate");
         translator.MergeData();
         CheckSummary(task, true, 1, 1, 0);
         var merged = JsonPersister.Load<Dictionary<string, string>>(FileFor(task, GenerateFileType.Merged));
-        Check(merged["駅"] == "OK first" && merged["橋"] == "bad final", "KV explicit export");
+        Check(merged[first] == "OK first" && merged[second] == "bad final", "KV explicit export");
+        string failedPath = FileFor(task, GenerateFileType.Failed);
+        string backup = Path.Combine(Path.GetDirectoryName(failedPath)!, Path.GetFileNameWithoutExtension(failedPath) + "_bak.json");
+        if (distinctKey)
+        {
+            File.WriteAllText(backup, Newtonsoft.Json.JsonConvert.SerializeObject(new Dictionary<string,string> { [second] = "backup attempt" }));
+            byte[] primaryBytes = File.ReadAllBytes(failedPath), backupBytes = File.ReadAllBytes(backup);
+            for (int i = 0; i < 2; i++)
+            {
+                Check(ReadRows(task).Single(row => row.Key == second).Translation == "bad final", "preview reads primary only");
+                Check(File.ReadAllBytes(failedPath).SequenceEqual(primaryBytes) && File.ReadAllBytes(backup).SequenceEqual(backupBytes), "preview never mutates checkpoint");
+            }
+            var resumed = new KVTranslator(task);
+            Check(task.TextWorkbench!.ReadSince(-1).Rows.Single(row => row.Key == second).Translation == "backup attempt",
+                "actual worker replaces preview with resolved checkpoint");
+            File.Move(failedPath, backup);
+            bool unavailable = false;
+            try { ReadRows(task); } catch (IOException) { unavailable = true; }
+            Check(unavailable && File.Exists(backup), "backup-only preview unavailable without recovery");
+            File.Move(backup, failedPath);
+        }
         saved.ClearFailedData();
         JsonPersister.Save(saved.Dic_Failed, FileFor(task, GenerateFileType.Failed));
         var retry = new KVTranslator(task);
+        Check(task.TextWorkbench!.ReadSince(-1).Rows.Single(row => row.Key == second).Status == TextRowStatus.Pending, "manual retry pending row");
         Translate(retry, "OK second");
         retry.MergeData();
         merged = JsonPersister.Load<Dictionary<string, string>>(FileFor(task, GenerateFileType.Merged));
-        Check(merged["駅"] == "OK first" && merged["橋"] == "OK second", "KV retry preserves earlier validated entry");
+        Check(merged[first] == "OK first" && merged[second] == "OK second", "KV retry preserves earlier validated entry");
     }
 
     private static void Txt()
@@ -155,6 +189,8 @@ internal static class TranslationRecoverySmoke
             saved.Dic_Failed!.Count == 1 && saved.Dic_Failed[1] == "bad final", "TXT duplicate rows verified separately after reload");
         Check(translator._history.Where(x => x.role == "assistant").Select(x => x.content).SequenceEqual(new[] { "OK first" }), "TXT rejected replies excluded from history");
         CheckSummary(task, false, 1, 1, 0);
+        CheckRows(task, "0", "1", "駅", "駅");
+        Check(ReadRows(task).Select(row => row.Location).SequenceEqual(new[] { "第 1 行", "第 2 行" }), "TXT cleaned line locations");
         saved.ClearFailedData();
         JsonPersister.Save(saved.Dic_Failed, FileFor(task, GenerateFileType.Failed));
         var retry = new TxtTranslator(task);
@@ -209,10 +245,47 @@ internal static class TranslationRecoverySmoke
                 Check(checkpoint.Dic_Failed!.Count == 0 && checkpoint.Dic_Successful!["駅"] == "OK first", "auto-retry persisted cleared failures");
                 CheckSummary(task, false, 1, 0, 1);
                 Check(task.ProgressSummary!.Retrying, "automatic retry badge active before request");
+                var rows = task.TextWorkbench!.ReadSince(-1).Rows;
+                Check(rows.Single(row => row.Key == "駅").Status == TextRowStatus.Verified &&
+                    rows.Single(row => row.Key == "橋").Status == TextRowStatus.Retrying, "automatic retry row active, verified peer preserved");
             }
         };
         RunWorker(new KVTranslator(task), mock, 1);
         CheckSummary(task, true, 2, 0, 0);
+    }
+
+    private static void PauseResume()
+    {
+        var task = TaskFor(TranslateDataType.Txt, "pause-resume", "out.txt");
+        TxtPersister.Save(["駅", "橋"], FileFor(task, GenerateFileType.Source));
+        using var mock = new Mock(["OK first\nbad second", "unused"]);
+        mock.BeforeReply = count =>
+        {
+            if (count == 1)
+            {
+                var rows = task.TextWorkbench!.ReadSince(-1).Rows;
+                Check(rows[0].Status == TextRowStatus.Verified && rows[1].Status == TextRowStatus.Retrying, "active retry before interruption");
+                throw new AITranslator.Exceptions.KnownException("mock pause");
+            }
+        };
+        using var finished = new ManualResetEventSlim();
+        bool? paused = null;
+        var translator = new TxtTranslator(task);
+        translator.Stoped += (_, e) => { paused = e.IsPause; finished.Set(); };
+        CommunicatorFactory.Next = mock;
+        try
+        {
+            translator.Start();
+            Check(finished.Wait(TimeSpan.FromSeconds(30)) && paused == true, "worker interruption recorded");
+            var rows = task.TextWorkbench!.ReadSince(-1).Rows;
+            Check(rows.SequenceEqual(ReadRows(task)) && rows[0].Status == TextRowStatus.Verified &&
+                rows[1].Status == TextRowStatus.Pending, "pause clears active row without losing successful checkpoint");
+        }
+        finally { CommunicatorFactory.Next = null; }
+        var resume = new TxtTranslator(task);
+        Translate(resume, "OK second");
+        resume.MergeData();
+        Check(TxtPersister.Load(FileFor(task, GenerateFileType.Merged)).SequenceEqual(new[] { "OK first", "OK second" }), "pause and resume retry only pending row");
     }
 
     private static void EmptyTasks()
@@ -252,6 +325,57 @@ internal static class TranslationRecoverySmoke
         long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
         Check(bytes < 100_000, "aggregate refresh avoids row snapshot allocations: " + bytes);
         Console.WriteLine($"10,000-row progress, 100 refreshes allocated {bytes} bytes.");
+    }
+
+    private static IReadOnlyList<TextWorkbenchRow> ReadRows(TranslationTask task) =>
+        TextWorkbench.ReadSaved(task.DicName, task.FileName, task.TranslateType).ReadSince(-1).Rows;
+
+    private static void CheckRows(TranslationTask task, string okKey, string failedKey, string okSource, string failedSource)
+    {
+        var live = task.TextWorkbench!.ReadSince(-1).Rows;
+        var saved = ReadRows(task);
+        Check(live.SequenceEqual(saved) && live.Count == 2, task.TranslateType + " live and saved workbench agree");
+        var ok = live.Single(row => row.Key == okKey);
+        var bad = live.Single(row => row.Key == failedKey);
+        Check(ok.Original == okSource && ok.Status == TextRowStatus.Verified && ok.Translation == "OK first" &&
+            bad.Original == failedSource && bad.Status == TextRowStatus.NeedsReview && bad.Translation == "bad final",
+            task.TranslateType + " exact stable identities, source and status");
+    }
+
+    private static void LargeWorkbench()
+    {
+        var cleaned = Enumerable.Range(0, 10000).ToDictionary(i => i, i => "row " + i);
+        var failed = new Dictionary<int,string> { [100] = "bad", [9800] = "bad" };
+        var store = TextWorkbench.FromRows(TranslateDataType.Txt, cleaned, new Dictionary<int,string>(), failed);
+        var projection = new TextWorkbenchProjection();
+        var first = store.ReadSince(-1);
+        projection.Apply(first);
+        projection.SetFilter(1);
+        var selected = projection.FindVisible("9800");
+        Check(projection.Visible.Count == 2 && selected is not null, "failed filter");
+        int rebuilds = projection.Rebuilds;
+        store.Commit("100", true, "OK");
+        var delta = store.ReadSince(first.Version);
+        projection.Apply(delta);
+        Check(!delta.Reset && delta.Rows.Count == 1 && projection.LastVisited == 1 &&
+            projection.Rebuilds == rebuilds && projection.Visible.Count == 1 &&
+            ReferenceEquals(selected, projection.FindVisible("9800")), "failed-to-verified incremental filter and stable selection");
+        projection.SetFilter(0);
+        rebuilds = projection.Rebuilds;
+        long cursor = delta.Version;
+        for (int i = 0; i < 100; i++)
+        {
+            store.MarkActive([TextWorkbench.TxtKey(i)], false);
+            store.Commit(TextWorkbench.TxtKey(i), true, "OK");
+            delta = store.ReadSince(cursor);
+            cursor = delta.Version;
+            projection.Apply(delta);
+            Check(!delta.Reset && projection.LastVisited == 1 && projection.Rebuilds == rebuilds, "10k single-row publication avoids a full projection");
+        }
+        Check(projection.Visible.Count == 10000, "large all filter preserves rows");
+        for (int i = 0; i < 5000; i++) store.Commit("0", true, i.ToString());
+        Check(store.ReadSince(cursor).Reset, "bounded journal recovers from slow reader");
+        Console.WriteLine("10,000-row workbench: 100 single-row updates visited 100 rows, zero full projection rebuilds; filter transition preserves other selected row.");
     }
 
     private sealed class Mock(string[] replies) : ICommunicator

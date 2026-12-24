@@ -39,6 +39,8 @@ public sealed class TranslationTask
     public double Speed { get; set; }
     internal SrtWorkbenchSnapshot? Snapshot { get; private set; }
     internal void SetSrtSnapshot(SrtWorkbenchSnapshot value) => Snapshot = value;
+    public TextWorkbench? TextWorkbench { get; private set; }
+    internal void SetTextWorkbench(TextWorkbench? value) => TextWorkbench = value;
     public void SaveConfig(TaskState state) { }
     public void SaveConfig() { }
 }

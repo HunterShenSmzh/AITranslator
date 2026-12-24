@@ -114,6 +114,10 @@ namespace AITranslator.View.Models
         public SrtWorkbenchSnapshot? SrtSnapshot => Volatile.Read(ref _srtSnapshot);
         internal void SetSrtSnapshot(SrtWorkbenchSnapshot value) => Volatile.Write(ref _srtSnapshot, value);
 
+        private TextWorkbench? _textWorkbench;
+        public TextWorkbench? TextWorkbench => Volatile.Read(ref _textWorkbench);
+        internal void SetTextWorkbench(TextWorkbench? value) => Volatile.Write(ref _textWorkbench, value);
+
         public bool PreserveSrtIds { get; private set; }
         public bool StructuredSrt { get; set; }
 
@@ -195,6 +199,7 @@ namespace AITranslator.View.Models
             _translator.Stoped -= _translator_Stoped;
             Speed = 0;
             if (SrtSnapshot is { } snapshot && e.IsPause == true) SetSrtSnapshot(snapshot.WithoutActive());
+            TextWorkbench?.ClearActive();
             if (ViewModelManager.ViewModel.ActiveTask == this)
                 ViewModelManager.ViewModel.ActiveTask = null;
 
@@ -452,6 +457,12 @@ namespace AITranslator.View.Models
                     ? SrtWorkbenchSnapshot.ReadSaved(DicName, FileName, PreserveSrtIds, false) : null;
                 var other = TranslateType != TranslateDataType.Srt
                     ? NonSrtProgress.ReadSaved(DicName, FileName, TranslateType, false) : null;
+                TextWorkbench? preview = null;
+                if (other is not null)
+                {
+                    try { preview = AITranslator.Translator.TranslateData.TextWorkbench.ReadSaved(DicName, FileName, TranslateType); }
+                    catch (Exception) { /* The optional preview must not block the existing retry workflow. */ }
+                }
                 File.Delete(PublicParams.GetFileName(DicName, TranslateType, GenerateFileType.Failed));
                 if (srt is not null)
                 {
@@ -461,6 +472,8 @@ namespace AITranslator.View.Models
                 }
                 else if (other is not null)
                 {
+                    preview?.ClearFailures();
+                    SetTextWorkbench(preview);
                     ProgressSummary = other.ForRetry();
                     Progress = ProgressSummary.ProcessedPercent;
                 }
@@ -535,6 +548,17 @@ namespace AITranslator.View.Models
             _workbench = new Window_SrtWorkbench(this) { Owner = Application.Current.MainWindow };
             _workbench.Closed += (_, _) => _workbench = null;
             _workbench.Show();
+        }
+
+        private Window_TextWorkbench? _textWindow;
+        [RelayCommand]
+        private void OpenTextWorkbench()
+        {
+            if (TranslateType == TranslateDataType.Srt) return;
+            if (_textWindow is not null) { _textWindow.Activate(); return; }
+            _textWindow = new Window_TextWorkbench(this) { Owner = Application.Current.MainWindow };
+            _textWindow.Closed += (_, _) => _textWindow = null;
+            _textWindow.Show();
         }
 
         [RelayCommand]

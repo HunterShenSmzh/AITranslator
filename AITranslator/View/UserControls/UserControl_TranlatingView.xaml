@@ -55,6 +55,18 @@
                                 </Style>
                             </controls:ViewButton.Style>
                         </controls:ViewButton>
+                        <controls:ViewButton DockPanel.Dock="Bottom" Content="翻译工作台" Height="20" Margin="0,3,0,3" HorizontalAlignment="Left" Padding="6,0" Command="{Binding OpenTextWorkbenchCommand}">
+                            <controls:ViewButton.Style>
+                                <Style TargetType="{x:Type controls:ViewButton}" BasedOn="{StaticResource {x:Type controls:ViewButton}}">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding TranslateType}" Value="Srt">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </controls:ViewButton.Style>
+                        </controls:ViewButton>
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
                             <controls:ViewButton Margin="0,0,2,0" Width="24" Height="24" EnableAnimation="Horizontal" IsEnabled="{Binding State,Converter={StaticResource TaskStateToEnable},ConverterParameter='Set'}" Visibility="{calc:Binding 'Opacity != 0',FalseToVisibility=Collapsed,RelativeSource={RelativeSource Mode=Self}}" ToolTip="设置翻译参数" Command="{Binding TransConfigCommand}">
                                 <Button.Content>

@@ -20,6 +20,7 @@
     <Compile Include="../../AITranslator/Translator/TranslateData/SrtWorkbenchSnapshot.cs" />
     <Compile Include="../../AITranslator/Translator/TranslateData/ITranslateData.cs" />
     <Compile Include="../../AITranslator/Translator/TranslateData/NonSrtProgress.cs" />
+    <Compile Include="../../AITranslator/Translator/TranslateData/TextWorkbench.cs" />
     <Compile Include="../../AITranslator/Translator/TranslateData/SrtTranslateData.cs" />
     <Compile Include="../../AITranslator/Translator/Persistent/SrtPersister.cs" />
     <Compile Include="../../AITranslator/Translator/Pretreatment/Preprocessor.cs" />
