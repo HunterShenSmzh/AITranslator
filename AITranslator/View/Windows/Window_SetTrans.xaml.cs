@@ -1,4 +1,6 @@
 ﻿using AITranslator.Translator.Persistent;
+using AITranslator.Translator.Communicator;
+using AITranslator.Exceptions;
 using AITranslator.View.Models;
 using Microsoft.Win32;
 using System;
@@ -35,11 +37,26 @@ namespace AITranslator.View.Windows
             _vm = ViewModel_TaskConfigView.Create(task);
 
             DataContext = _vm;
+            var connection = ViewModelManager.ViewModel.Communicator;
+            if (connection.CommunicatorType == CommunicatorType.OpenAI)
+            {
+                try
+                {
+                    var extra = OpenAIConnection.ParseExtra(connection.ExpendedParams);
+                    var names = new[] { ("temperature", "温度"), ("max_tokens", "最大输出"), ("top_p", "Top P") }
+                        .Where(x => extra?.Property(x.Item1) != null).Select(x => x.Item2).ToArray();
+                    if (names.Length > 0)
+                        _vm.ExtraNote = "当前 API 的额外 JSON 优先于这些参数：" + string.Join("、", names);
+                }
+                catch (KnownException) { /* Connection settings validate their own JSON. */ }
+            }
         }
 
         private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => DragMove();
 
         private void Button_Close_Click(object sender, RoutedEventArgs e) => Close();
+
+        private void Button_ResetOverrides_Click(object sender, RoutedEventArgs e) => _vm.ResetRequestOverrides();
 
         /// <summary>
         /// 确认按钮

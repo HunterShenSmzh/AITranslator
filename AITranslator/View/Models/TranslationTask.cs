@@ -120,6 +120,7 @@ namespace AITranslator.View.Models
 
         public bool PreserveSrtIds { get; private set; }
         public bool StructuredSrt { get; set; }
+        public TaskRequestOverrides? RequestOverrides { get; set; }
 
         public TranslationTask() { }
 
@@ -341,7 +342,7 @@ namespace AITranslator.View.Models
                 throw new FileNotFoundException($"翻译配置文件[{TemplateConfig.Name}]不存在，请确认配置文件是否已被删除");
 
             //加载模板配置文件
-            TemplateConfigParams = JsonPersister.Load<ConfigSave_DefaultTemplate>(templateConfigPath);
+            TemplateConfigParams = TaskRequestOverrides.LoadForRun(templateConfigPath, RequestOverrides);
 
 
             //检测配置模板里的规则模板文件夹是否配置
@@ -391,6 +392,7 @@ namespace AITranslator.View.Models
                         State = state,
                         PreserveSrtIds = PreserveSrtIds,
                         StructuredSrt = StructuredSrt,
+                        RequestOverrides = RequestOverrides,
                     };
                     JsonPersister.Save(config, PublicParams.GetFileName(DicName, TranslateType, GenerateFileType.Config), true);
                     success = true;
@@ -423,6 +425,7 @@ namespace AITranslator.View.Models
             State = config.State;
             PreserveSrtIds = config.PreserveSrtIds;
             StructuredSrt = PreserveSrtIds && config.StructuredSrt;
+            RequestOverrides = config.RequestOverrides;
             if (TranslateType != TranslateDataType.Srt)
             {
                 // On an inactive task, read persisted results rather than trusting the old percentage.

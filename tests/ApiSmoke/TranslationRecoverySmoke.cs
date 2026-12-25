@@ -6,6 +6,7 @@ using AITranslator.Translator.TranslateData;
 using AITranslator.Translator.Translation;
 using AITranslator.View.Models;
 using System.Text;
+using Newtonsoft.Json.Linq;
 
 internal static class TranslationRecoverySmoke
 {
@@ -46,12 +47,184 @@ internal static class TranslationRecoverySmoke
             EmptyTasks();
             LargeSummary();
             LargeWorkbench();
+            QuickSettings();
             Console.WriteLine("CSV/KV/TXT actual translator retry, checkpoint and export passed.");
         }
         finally
         {
             Directory.SetCurrentDirectory(previous);
             Directory.Delete(root, true);
+        }
+    }
+
+    private static void QuickSettings()
+    {
+        string templatePath = PublicParams.GetTemplateFilePath(TemplateType.TemplateConfig, "quick");
+        var a = TaskFor(TranslateDataType.Txt, "quick-a", "out.txt");
+        var b = TaskFor(TranslateDataType.Txt, "quick-b", "out.txt");
+        var template = a.TemplateConfigParams;
+        template.TranslatePrams_FirstSingle = new() { Temperature = .6, TopP = .91, MaxTokens = 111, Stops = ["stop"], FrequencyPenalty = .2 };
+        template.TranslatePrams_FirstMult = new() { Temperature = .7, TopP = .92, MaxTokens = 222, Stops = [] };
+        template.TranslatePrams_Retry = new() { Temperature = .2, TopP = .93, MaxTokens = 333, Stops = [] };
+        JsonPersister.Save(template, templatePath);
+        a.TemplateConfig = b.TemplateConfig = new Template { Name = "quick" };
+        a.Replaces.Add(new("駅", "原词"));
+        string configPath = FileFor(a, GenerateFileType.Config);
+        void Persist() => JsonPersister.Save(new ConfigSave_Translate
+        {
+            TemplateConfig = a.TemplateConfig?.Name, RequestOverrides = a.RequestOverrides,
+            Replaces = a.Replaces.ToDictionary(x => x.Key, x => x.Value!)
+        }, configPath);
+        Persist();
+        var before = File.ReadAllBytes(configPath);
+        var templateBefore = File.ReadAllBytes(templatePath);
+        var discard = ViewModel_TaskConfigView.Create(a);
+        Check(discard.Single.TemplateTemperature == "0.6", "template preview");
+        discard.Replaces[0].Value = "不应写入";
+        discard.Single.Temperature = "1";
+        Check(discard.ValidateError() && a.Replaces[0].Value == "原词" && a.RequestOverrides is null &&
+              File.ReadAllBytes(configPath).SequenceEqual(before), "cancel retains live values and saved bytes");
+        var edit = ViewModel_TaskConfigView.Create(a);
+        edit.Single.Temperature = "NaN";
+        Check(!edit.ValidateError(), "reject nonfinite draft");
+        edit.Single.Temperature = "0";
+        edit.Single.MaxTokens = "123";
+        edit.Batch.Temperature = "0.8";
+        edit.Batch.TopP = "0.66";
+        edit.Retry.MaxTokens = "345";
+        edit.Retry.Temperature = "0.15";
+        edit.HistoryCount = "0";
+        edit.Replaces[0].Value = "确认词";
+        Check(edit.ValidateError(), "valid zero and independent stages");
+        edit.CopyTo(a);
+        Persist();
+        var saved = JsonPersister.Load<ConfigSave_Translate>(configPath);
+        Check(saved.RequestOverrides?.Single?.Temperature == 0 && saved.RequestOverrides.HistoryCount == 0
+              && saved.Replaces["駅"] == "确认词" && a.Replaces[0].Value == "确认词",
+              "confirmed draft persisted including explicit zero");
+        Check(File.ReadAllBytes(templatePath).SequenceEqual(templateBefore) && b.RequestOverrides is null, "template and other task unchanged");
+        var old = Newtonsoft.Json.JsonConvert.DeserializeObject<ConfigSave_Translate>("{}")!;
+        Check(old.RequestOverrides is null, "old config inherits");
+
+        // Template can change while a task waits; resolution occurs when the
+        // actual worker is constructed, not while the dialog is open.
+        template.TranslatePrams_FirstSingle.Temperature = .4;
+        JsonPersister.Save(template, templatePath);
+        var newTemplateBytes = File.ReadAllBytes(templatePath);
+        a.RequestOverrides = saved.RequestOverrides;
+        a.TemplateConfigParams = TaskRequestOverrides.LoadForRun(templatePath, a.RequestOverrides);
+        b.TemplateConfigParams = TaskRequestOverrides.LoadForRun(templatePath, b.RequestOverrides);
+        TxtPersister.Save(["駅", "橋"], FileFor(a, GenerateFileType.Source));
+        TxtTranslateData.Clear(a.DicName, PublicParams.GetTemplateFilePath("smoke", TemplateType.Clean, "test"), default);
+        TxtPersister.Save(["駅"], FileFor(b, GenerateFileType.Source));
+        TxtTranslateData.Clear(b.DicName, PublicParams.GetTemplateFilePath("smoke", TemplateType.Clean, "test"), default);
+
+        // Actual translator: wrong batch size -> single -> rejected retry -> next
+        // single. The real communicator serializes the HTTP body into our handler.
+        var worker = new TxtTranslator(a);
+        using var capture = new BodyHandler("wrong row count", "bad first", "OK one", "OK two") { FailAt = 4 };
+        using var api = new OpenAICommunicator("http://127.0.0.1:9999", null, "mock", null, capture);
+        RunHttpWorker(worker, api, pauseExpected: true);
+        Check(capture.Bodies.Count == 4, "three-stage request count");
+        AssertPayload(capture.Bodies[0], .8, 222, .66);
+        AssertPayload(capture.Bodies[1], 0, 123, .91);
+        AssertPayload(capture.Bodies[2], .15, 345, .93);
+        AssertPayload(capture.Bodies[3], 0, 123, .91);
+        Check(capture.Bodies[1]["frequency_penalty"]!.Value<double>() == .2
+              && capture.Bodies[1]["stop"]![0]!.Value<string>() == "stop", "unexposed parameters inherited");
+        Check(capture.Bodies[1]["messages"]!.Last!["content"]!.Value<string>()!.Contains("确认词") &&
+              worker._history.Count == 0, "confirmed glossary and zero history applied");
+        var checkpoint = File.ReadAllBytes(FileFor(a, GenerateFileType.Successful));
+
+        var other = new TxtTranslator(b);
+        using var inherited = new BodyHandler("OK b");
+        using var otherApi = new OpenAICommunicator("http://127.0.0.1:9999", null, "mock", null, inherited);
+        other._communicator = otherApi;
+        other.TranslateData.GetUntranslatedData();
+        other.Translate();
+        AssertPayload(inherited.Bodies.Single(), .4, 111, .91);
+
+        // An extra-JSON profile remains the final authority for request fields.
+        using var extras = new BodyHandler("OK extra");
+        using var extraApi = new OpenAICommunicator("http://127.0.0.1:9999", null, "mock",
+            """{"temperature":0.1,"max_tokens":null}""", extras);
+        worker._communicator = extraApi;
+        worker.TryTranslate("text", "", false, TryTranslateType.Single);
+        Check(extras.Bodies.Single()["temperature"]!.Value<double>() == .1 &&
+            !extras.Bodies.Single().ContainsKey("max_tokens"), "final extra JSON precedence");
+
+        // Pause/edit/restart boundary: saved override is not a live template
+        // mutation. A completed row remains complete after resetting overrides.
+        a.State = TaskState.Pause;
+        var reset = ViewModel_TaskConfigView.Create(a);
+        reset.ResetRequestOverrides();
+        Check(reset.TemplateHistoryCount == "10" && reset.ValidateError(), "reset preview");
+        reset.CopyTo(a);
+        Persist();
+        Check(JsonPersister.Load<ConfigSave_Translate>(configPath).RequestOverrides is null, "reset persists inheritance");
+        Check(a.TemplateConfigParams.TranslatePrams_FirstSingle.Temperature == 0, "old run snapshot not changed");
+        a.TemplateConfigParams = TaskRequestOverrides.LoadForRun(templatePath, a.RequestOverrides);
+        var resumed = new TxtTranslator(a);
+        resumed.TranslateData.GetUntranslatedData();
+        Check(resumed.Data.Dic_NotTranslated.Count == 1 && resumed.Data.Dic_NotTranslated.ContainsKey(1) &&
+            resumed.Data.Dic_Successful[0] == "OK one" &&
+            File.ReadAllBytes(FileFor(a, GenerateFileType.Successful)).SequenceEqual(checkpoint), "resume preserves verified rows");
+        using var final = new BodyHandler("OK next");
+        using var finalApi = new OpenAICommunicator("http://127.0.0.1:9999", null, "mock", null, final);
+        RunHttpWorker(resumed, finalApi, pauseExpected: false);
+        AssertPayload(final.Bodies.Single(), .4, 111, .91);
+        Check(TxtPersister.Load(FileFor(a, GenerateFileType.Merged)).SequenceEqual(new[] { "OK one", "OK next" }),
+            "actual resumed worker sends only pending row, keeps prior export");
+        Check(File.ReadAllBytes(templatePath).SequenceEqual(newTemplateBytes), "template never rewritten by override or reset");
+
+        // Exercise structured request path in actual TranslatorBase, not just
+        // the serializer; the separate SRT full pipeline smoke remains intact.
+        using var structured = new BodyHandler("""{"cue_id":7,"lines":[{"line":1,"text":"OK"}]}""");
+        using var structuredApi = new OpenAICommunicator("http://127.0.0.1:9999", null, "mock",
+            """{"response_format":{"type":"json_object"},"stop":["bad"]}""", structured);
+        resumed._communicator = structuredApi;
+        resumed._history.Enqueue(new("assistant", "unwanted history"));
+        resumed.TryTranslate(StructuredSubtitle.Input(7, ["原文"]), "", true, TryTranslateType.Single, StructuredSubtitle.Format());
+        var schema = structured.Bodies.Single();
+        Check(schema["response_format"]?["type"]?.Value<string>() == "json_schema" &&
+              !schema.ContainsKey("stop") && schema["messages"]!.Count() == 2, "structured request keeps schema and strips stop and history");
+        Console.WriteLine("Task quick settings drafts, persistence, inheritance, final HTTP payloads and resume passed.");
+    }
+
+    private static void RunHttpWorker(TranslatorBase worker, OpenAICommunicator api, bool pauseExpected)
+    {
+        using var finished = new ManualResetEventSlim();
+        bool? paused = null;
+        worker.Stoped += (_, e) => { paused = e.IsPause; finished.Set(); };
+        CommunicatorFactory.Next = api;
+        try
+        {
+            worker.Start();
+            Check(finished.Wait(TimeSpan.FromSeconds(30)), "HTTP worker finished");
+            Check(paused == pauseExpected, "HTTP worker pause/complete");
+        }
+        finally { CommunicatorFactory.Next = null; }
+    }
+
+    private static void AssertPayload(Newtonsoft.Json.Linq.JObject body, double t, int m, double p)
+    {
+        Check(body["temperature"]!.Value<double>() == t && body["max_tokens"]!.Value<int>() == m &&
+              body["top_p"]!.Value<double>() == p, "request stage final payload");
+    }
+
+    private sealed class BodyHandler(params string[] replies) : HttpMessageHandler
+    {
+        internal List<Newtonsoft.Json.Linq.JObject> Bodies { get; } = new();
+        internal int FailAt { get; init; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Bodies.Add(Newtonsoft.Json.Linq.JObject.Parse(await request.Content!.ReadAsStringAsync(ct)));
+            if (Bodies.Count > replies.Length) throw new Exception("Unexpected request");
+            if (Bodies.Count == FailAt) return new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized);
+            var body = new Newtonsoft.Json.Linq.JObject { ["choices"] = new Newtonsoft.Json.Linq.JArray(
+                new Newtonsoft.Json.Linq.JObject { ["finish_reason"] = "stop",
+                    ["message"] = new Newtonsoft.Json.Linq.JObject { ["content"] = replies[Bodies.Count - 1] } }) };
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body.ToString()) };
         }
     }
 

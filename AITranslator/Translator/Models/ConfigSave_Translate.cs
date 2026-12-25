@@ -40,5 +40,6 @@ namespace AITranslator.Translator.Models
         // Missing on old tasks: keep their positional artifacts in legacy mode.
         public bool PreserveSrtIds { get; set; }
         public bool StructuredSrt { get; set; }
+        public TaskRequestOverrides? RequestOverrides { get; set; }
     }
 }

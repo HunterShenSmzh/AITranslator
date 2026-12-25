@@ -29,10 +29,12 @@ public sealed class TranslationTask
     public string DicName { get; init; } = "";
     public string FileName { get; init; } = "";
     public TranslateDataType TranslateType { get; init; }
-    public ConfigSave_DefaultTemplate TemplateConfigParams { get; init; } = new();
+    public ConfigSave_DefaultTemplate TemplateConfigParams { get; set; } = new();
     public List<KeyValueStr> Replaces { get; } = new();
     public bool PreserveSrtIds { get; init; }
-    public bool StructuredSrt { get; init; }
+    public bool StructuredSrt { get; set; }
+    public Template? TemplateConfig { get; set; }
+    public TaskRequestOverrides? RequestOverrides { get; set; }
     public TaskState State { get; set; }
     public double Progress { get; set; }
     public NonSrtProgress? ProgressSummary { get; set; }
