@@ -164,8 +164,9 @@ public sealed class TextWorkbench
                 return FromRows(type, Indexed(TxtPersister.ReadOnly(PathFor(GenerateFileType.Cleaned))),
                     Read<Dictionary<int,string>>(GenerateFileType.Successful), Read<Dictionary<int,string>>(GenerateFileType.Failed));
             case TranslateDataType.KV:
-                return FromRows(type, Read<Dictionary<string,string>>(GenerateFileType.Cleaned),
-                    Read<Dictionary<string,string>>(GenerateFileType.Successful), Read<Dictionary<string,string>>(GenerateFileType.Failed));
+                Dictionary<string, string> Kv(GenerateFileType part) => ExistsPrimary(PathFor(part))
+                    ? KVSourceJson.ReadText(PathFor(part)) : new();
+                return FromRows(type, Kv(GenerateFileType.Cleaned), Kv(GenerateFileType.Successful), Kv(GenerateFileType.Failed));
             case TranslateDataType.Tpp:
                 Dictionary<string,string?> Csv(GenerateFileType part) => Read<Dictionary<string,Dictionary<string,string?>>>(part).ToMergeDic();
                 return FromRows(type, Csv(GenerateFileType.Cleaned), Csv(GenerateFileType.Successful), Csv(GenerateFileType.Failed));

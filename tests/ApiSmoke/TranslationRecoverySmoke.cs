@@ -41,6 +41,7 @@ internal static class TranslationRecoverySmoke
             Csv(true);
             Kv(false);
             Kv(true);
+            MToolMetadata();
             Txt();
             AutomaticRetry();
             PauseResume();
@@ -349,6 +350,128 @@ internal static class TranslationRecoverySmoke
         Check(merged[first] == "OK first" && merged[second] == "OK second", "KV retry preserves earlier validated entry");
     }
 
+    private static void MToolMetadata()
+    {
+        const string meta = "MTool_Meta_DO_NOT_REMOVE_fixture";
+        const string opaque = "MTool_Meta_DO_NOT_REMOVE_object";
+        const string first = "駅Ａへ";
+        const string second = "mtool_meta_do_not_remove_dialogue"; // case-sensitive, ordinary key
+        const string literal = """
+            {
+                "MTool_Meta_DO_NOT_REMOVE_fixture": "　Ａ  2026-01-01T00:00:00Z　",
+                "駅Ａへ": "駅Ａへ",
+                "MTool_Meta_DO_NOT_REMOVE_object": {"precision": 1.12345678901234567890123456789012345678, "huge": 123456789012345678901234567890, "date": "2026-01-01T00:00:00Z", "items": [null, false, "　"]},
+                "mtool_meta_do_not_remove_dialogue": "橋"
+            }
+            """;
+        const string marker = "MTool_Meta_DO_NOT_REMOVE";
+        string external = Path.GetFullPath("mtool-external.json");
+        File.WriteAllText(external, literal);
+        var task = TaskFor(TranslateDataType.KV, "mtool", "out.json");
+        // Same literal-file load / source save as the WPF constructor.
+        KVSourceJson.Load(external).Save(FileFor(task, GenerateFileType.Source));
+        void CheckExport(string path, params string[] expectedKeys)
+        {
+            using var original = System.Text.Json.JsonDocument.Parse(literal);
+            using var output = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+            var input = original.RootElement;
+            var result = output.RootElement;
+            Check(result.EnumerateObject().Select(x => x.Name).SequenceEqual(expectedKeys),
+                "MTool exact original relative key order");
+            foreach (var key in new[] { meta, opaque })
+                Check(result.GetProperty(key).ValueKind == input.GetProperty(key).ValueKind &&
+                    result.GetProperty(key).GetRawText() == input.GetProperty(key).GetRawText(),
+                    "MTool raw metadata token (including precise numbers, nested types, whitespace and date string) preserved");
+        }
+        CheckExport(FileFor(task, GenerateFileType.Source), meta, first, opaque, second);
+
+        File.WriteAllText(PublicParams.GetTemplateFilePath("smoke", TemplateType.Clean, "mtool"),
+            "if (Strs.Exists(s => s.StartsWith(\"MTool_Meta_DO_NOT_REMOVE\"))) throw new System.Exception(\"Metadata reached cleaner\"); return Strs;");
+        task.TemplateConfigParams.CleanTemplate = "mtool";
+        int requests = 0;
+        using var mock = new Mock(["OK first\nbad second", "bad final", "OK second"]);
+        mock.InspectRequest = (input, history) =>
+        {
+            requests++;
+            Check(!input.Contains(marker) && !input.Contains("precision") &&
+                !history.Any(x => (x.content ?? "").Contains(marker) || (x.content ?? "").Contains("precision")),
+                "metadata never in model request or history");
+        };
+        mock.BeforeReply = remaining =>
+        {
+            if (remaining != 1) return;
+            var persisted = new KVTranslateData(task.DicName, task.FileName);
+            Check(persisted.Dic_Successful!.Count == 1 && persisted.Dic_Successful[first] == "OK first" &&
+                persisted.Dic_Failed!.Count == 0, "MTool auto retry keeps only verified dialogue");
+            CheckSummary(task, false, 1, 0, 1);
+            Check(ReadRows(task).Select(x => x.Key).SequenceEqual(new[] { first, second }), "MTool saved workbench excludes metadata");
+        };
+        var worker = new KVTranslator(task);
+        RunWorker(worker, mock, 1);
+        Check(requests == 3, "MTool exactly expected requests");
+        CheckSummary(task, true, 2, 0, 0);
+        Check(worker._history.All(x => !(x.content ?? "").Contains(marker)), "MTool history excludes metadata");
+        CheckExport(FileFor(task, GenerateFileType.Merged), meta, first, opaque, second);
+        var merged = JObject.Parse(File.ReadAllText(FileFor(task, GenerateFileType.Merged)));
+        Check((string?)merged[first] == "OK first" && (string?)merged[second] == "OK second", "MTool dialogue keys and translations");
+
+        // Old checkpoints may contain erroneously normalized/translated markers; original source wins.
+        File.WriteAllText(FileFor(task, GenerateFileType.Cleaned),
+            "{\"MTool_Meta_DO_NOT_REMOVE_fixture\":\"stale normalized\",\"駅Ａへ\":\"駅Aへ\",\"mtool_meta_do_not_remove_dialogue\":\"橋\"}");
+        JsonPersister.Save(new Dictionary<string,string> { [meta] = "stale translation", [first] = "OK first" },
+            FileFor(task, GenerateFileType.Successful));
+        JsonPersister.Save(new Dictionary<string,string> { [opaque] = "stale failure" },
+            FileFor(task, GenerateFileType.Failed));
+        Check(!KVTranslateData.HasFailedData(task.DicName), "marker-only saved failures do not warn on manual merge");
+        JsonPersister.Save(new Dictionary<string,string> { [opaque] = "stale failure", [second] = "bad final" },
+            FileFor(task, GenerateFileType.Failed));
+        Check(KVTranslateData.HasFailedData(task.DicName), "dialogue failure still warns on manual merge");
+        var resumed = new KVTranslator(task);
+        CheckSummary(task, false, 1, 1, 0);
+        CheckRows(task, first, second, "駅Aへ", "橋");
+        resumed.LoadHistory();
+        Check(resumed._history.Count == 2 && resumed._history.All(x => !(x.content ?? "").Contains("stale")),
+            "old metadata removed from resume history");
+        resumed.MergeData();
+        CheckExport(FileFor(task, GenerateFileType.Merged), meta, first, opaque, second);
+        CheckSummary(task, true, 1, 1, 0);
+        resumed.Data.ClearFailedData();
+        resumed.SaveFailedFile();
+        var retry = new KVTranslator(task);
+        Translate(retry, "OK second");
+        retry.MergeData();
+        CheckExport(FileFor(task, GenerateFileType.Merged), meta, first, opaque, second);
+        CheckSummary(task, true, 2, 0, 0);
+
+        // Metadata-only and metadata plus a filtered ordinary entry: not one model request.
+        foreach (bool filtered in new[] { false, true })
+        {
+            var empty = TaskFor(TranslateDataType.KV, "mtool-empty-" + filtered, "out.json");
+            File.WriteAllText(external, filtered
+                ? "{\"MTool_Meta_DO_NOT_REMOVE_fixture\":\"　Ａ  \",\"IGNORE\":\"IGNORE\"}"
+                : "{\"MTool_Meta_DO_NOT_REMOVE_fixture\":\"　Ａ  \"}");
+            KVSourceJson.Load(external).Save(FileFor(empty, GenerateFileType.Source));
+            using var zero = new Mock([]);
+            RunWorker(new KVTranslator(empty), zero, 0);
+            CheckSummary(empty, true, 0, 0, 0);
+            Check(double.IsFinite(empty.Progress) && empty.TextWorkbench!.ReadSince(-1).Rows.Count == 0,
+                "empty MTool task zero dialogue, finite progress");
+            var result = JObject.Parse(File.ReadAllText(FileFor(empty, GenerateFileType.Merged)));
+            Check(result.Count == 1 && (string?)result[meta] == "　Ａ  ", "metadata preserved even when no dialogue survives");
+        }
+
+        // A stale marker in a legacy checkpoint cannot manufacture source metadata.
+        var missing = TaskFor(TranslateDataType.KV, "mtool-no-source-marker", "out.json");
+        JsonPersister.Save(new Dictionary<string,string> { [first] = "駅Ａへ" }, FileFor(missing, GenerateFileType.Source));
+        JsonPersister.Save(new Dictionary<string,string> { [first] = "駅Aへ", [meta] = "stale" }, FileFor(missing, GenerateFileType.Cleaned));
+        JsonPersister.Save(new Dictionary<string,string> { [first] = "OK first", [meta] = "stale" }, FileFor(missing, GenerateFileType.Successful));
+        using var none = new Mock([]);
+        RunWorker(new KVTranslator(missing), none, 0);
+        var noMarker = JObject.Parse(File.ReadAllText(FileFor(missing, GenerateFileType.Merged)));
+        Check(noMarker.Count == 1 && (string?)noMarker[first] == "OK first", "no invented marker");
+        Console.WriteLine("MTool literal import, exact raw metadata, worker retries, legacy checkpoints, filtered/empty export passed.");
+    }
+
     private static void Txt()
     {
         var task = TaskFor(TranslateDataType.Txt, "txt", "out.txt");
@@ -556,10 +679,12 @@ internal static class TranslationRecoverySmoke
         private readonly Queue<string> _replies = new(replies);
         public int Remaining => _replies.Count;
         public Action<int>? BeforeReply { get; set; }
+        public Action<string, ExampleDialogue[]>? InspectRequest { get; set; }
         public string Translate(PostDataBase postData, ExampleDialogue[] headers, ExampleDialogue[] histories,
             string inputText, out double speed)
         {
             speed = 1;
+            InspectRequest?.Invoke(inputText, histories);
             BeforeReply?.Invoke(_replies.Count);
             Check(_replies.Count > 0, "unexpected extra request");
             return _replies.Dequeue();

@@ -138,9 +138,9 @@ namespace AITranslator.View.Models
             {
                 case TranslateDataType.KV:
                     templateConfig = ViewModelManager.ViewModel.SetView_ViewModel.DefaultTemplate_MTool;
-                    Dictionary<string, string> kvSource = JsonPersister.Load<Dictionary<string, string>>(path);
+                    var kvSource = KVSourceJson.Load(path);
                     DicName = CreateRandomDic();
-                    JsonPersister.Save(kvSource, PublicParams.GetFileName(DicName, TranslateType, GenerateFileType.Source));
+                    kvSource.Save(PublicParams.GetFileName(DicName, TranslateType, GenerateFileType.Source));
                     break;
                 case TranslateDataType.Tpp:
                     templateConfig = ViewModelManager.ViewModel.SetView_ViewModel.DefaultTemplate_Tpp;

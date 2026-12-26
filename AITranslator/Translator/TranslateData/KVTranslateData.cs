@@ -27,7 +27,8 @@ namespace AITranslator.Translator.TranslateData
         /// <summary>
         /// 原始翻译数据
         /// </summary>
-        public Dictionary<string, string>? Dic_Source { get; private set; }
+        public Dictionary<string, string>? Dic_Source => Source?.Text;
+        internal KVSourceJson? Source { get; private set; }
         /// <summary>
         /// 清理后的数据
         /// </summary>
@@ -58,25 +59,25 @@ namespace AITranslator.Translator.TranslateData
         {
             string sourceFile = PublicParams.GetFileName(DicName, Type, GenerateFileType.Source);
             if (File.Exists(sourceFile))
-                Dic_Source = JsonPersister.Load<Dictionary<string, string>>(sourceFile);
+                Source = KVSourceJson.Load(sourceFile);
             else
                 throw new KnownException("不存在原始文件！");
 
             string cleanedFile = PublicParams.GetFileName(DicName, Type, GenerateFileType.Cleaned);
             if (File.Exists(cleanedFile))
-                Dic_Cleaned = JsonPersister.Load<Dictionary<string, string>>(cleanedFile);
+                Dic_Cleaned = KVSourceJson.LoadText(cleanedFile);
             else
                 Dic_Cleaned = null;
 
             string successfulFile = PublicParams.GetFileName(DicName, Type, GenerateFileType.Successful);
             if (File.Exists(successfulFile))
-                Dic_Successful = JsonPersister.Load<Dictionary<string, string>>(successfulFile);
+                Dic_Successful = KVSourceJson.LoadText(successfulFile);
             else
                 Dic_Successful = new Dictionary<string, string>();
 
             string failedFile = PublicParams.GetFileName(DicName, Type, GenerateFileType.Failed);
             if (File.Exists(failedFile))
-                Dic_Failed = JsonPersister.Load<Dictionary<string, string>>(failedFile);
+                Dic_Failed = KVSourceJson.LoadText(failedFile);
             else
                 Dic_Failed = new Dictionary<string, string>();
         }
@@ -111,7 +112,7 @@ namespace AITranslator.Translator.TranslateData
             Dictionary<string, string> dic_source;
             string sourceFile = PublicParams.GetFileName(dicName, type, GenerateFileType.Source);
             if (File.Exists(sourceFile))
-                dic_source = JsonPersister.Load<Dictionary<string, string>>(sourceFile);
+                dic_source = KVSourceJson.LoadText(sourceFile);
             else
                 throw new KnownException("不存在原始数据文件！");
 
@@ -125,7 +126,7 @@ namespace AITranslator.Translator.TranslateData
             string failedFile = PublicParams.GetFileName(dicName, type, GenerateFileType.Failed);
             if (!File.Exists(failedFile))
                 return false;
-            Dictionary<string, string> dic_failed = JsonPersister.Load<Dictionary<string, string>>(failedFile);
+            Dictionary<string, string> dic_failed = KVSourceJson.LoadText(failedFile);
             return dic_failed.Count != 0;
         }
 

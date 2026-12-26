@@ -139,15 +139,8 @@ namespace AITranslator.Translator.Translation
             ViewModelManager.WriteLine($"[{DateTime.Now:G}]开始合并翻译文件");
             _translationTask.State = TaskState.Merging;
             Data.ReloadData();
-            Dictionary<string, string> dic_Merge = new Dictionary<string, string>();
-            foreach (var key in Data.Dic_Source.Keys)
-            {
-                if (Data.Dic_Successful.ContainsKey(key))
-                    dic_Merge[key] = Data.Dic_Successful[key];
-                else if (Data.Dic_Failed.ContainsKey(key))
-                    dic_Merge[key] = Data.Dic_Failed[key];
-            }
-            JsonPersister.Save(dic_Merge, PublicParams.GetFileName(Data, GenerateFileType.Merged));
+            Data.Source!.SaveMerged(PublicParams.GetFileName(Data, GenerateFileType.Merged),
+                Data.Dic_Successful!, Data.Dic_Failed!);
             _translationTask.State = TaskState.Completed;
             PublishNonSrtProgress(exported: true);
             _translationTask.SaveConfig();

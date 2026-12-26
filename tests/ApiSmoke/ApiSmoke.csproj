@@ -43,6 +43,7 @@
     <Compile Include="../../AITranslator/Translator/TranslateData/TxtTranslateData.cs" />
     <Compile Include="../../AITranslator/Translator/Persistent/CsvPersister.cs" />
     <Compile Include="../../AITranslator/Translator/Persistent/JsonPersister.cs" />
+    <Compile Include="../../AITranslator/Translator/Persistent/KVSourceJson.cs" />
     <Compile Include="../../AITranslator/Translator/Persistent/TxtPersister.cs" />
     <Compile Include="../../AITranslator/Translator/Tools/LineBreakOperator.cs" />
     <Compile Include="../../AITranslator/Translator/Models/ConfigSave_DefaultTemplate.cs" />

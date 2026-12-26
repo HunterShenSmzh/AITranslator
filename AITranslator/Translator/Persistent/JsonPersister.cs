@@ -24,7 +24,9 @@ namespace AITranslator.Translator.Persistent
         /// <param name="filePath">文件地址</param>
         /// <returns>被加载成功的数据</returns>
         /// <exception cref="JsonDeserializeLoadException">加载失败异常</exception>
-        public static T Load<T>(string filePath)
+        public static T Load<T>(string filePath) => Load(filePath, json => JsonConvert.DeserializeObject<T>(json)!);
+
+        internal static T Load<T>(string filePath, Func<string, T> deserialize)
         {
             FileInfo fileInfo = new FileInfo(filePath);
             string fileExtension = fileInfo.Extension;
@@ -40,20 +42,20 @@ namespace AITranslator.Translator.Persistent
                     try
                     {
                         json = File.ReadAllText(fileBakName);
-                        result = JsonConvert.DeserializeObject<T>(json);
+                        result = deserialize(json);
                         File.Move(fileBakName, fileName, true);
                     }
                     catch (JsonReaderException err)
                     {
                         File.Delete(fileBakName);
                         json = File.ReadAllText(fileName);
-                        result = JsonConvert.DeserializeObject<T>(json);
+                        result = deserialize(json);
                     }
                 }
                 else
                 {
                     json = File.ReadAllText(fileName);
-                    result = JsonConvert.DeserializeObject<T>(json);
+                    result = deserialize(json);
                 }
             }
             catch (IOException)

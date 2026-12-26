@@ -52,9 +52,10 @@ public sealed record NonSrtProgress(bool IsCleaned, int Eligible, int Verified, 
         switch (type)
         {
             case TranslateDataType.KV:
-                var kv = Read<Dictionary<string, string>>(GenerateFileType.Cleaned);
-                return Capture(kv.Count, kv.ContainsKey, Read<Dictionary<string, string>>(GenerateFileType.Successful),
-                    Read<Dictionary<string, string>>(GenerateFileType.Failed), exported);
+                Dictionary<string, string> Kv(GenerateFileType part) => File.Exists(PathFor(part))
+                    ? KVSourceJson.ReadText(PathFor(part)) : new();
+                var kv = Kv(GenerateFileType.Cleaned);
+                return Capture(kv.Count, kv.ContainsKey, Kv(GenerateFileType.Successful), Kv(GenerateFileType.Failed), exported);
             case TranslateDataType.Tpp:
                 Dictionary<string, string?> Csv(GenerateFileType part) =>
                     Read<Dictionary<string, Dictionary<string, string?>>>(part).ToMergeDic();
