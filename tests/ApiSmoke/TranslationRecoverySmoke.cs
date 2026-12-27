@@ -49,6 +49,7 @@ internal static class TranslationRecoverySmoke
             LargeSummary();
             LargeWorkbench();
             QuickSettings();
+            PromptSwitching();
             Console.WriteLine("CSV/KV/TXT actual translator retry, checkpoint and export passed.");
         }
         finally
@@ -192,6 +193,183 @@ internal static class TranslationRecoverySmoke
         Console.WriteLine("Task quick settings drafts, persistence, inheritance, final HTTP payloads and resume passed.");
     }
 
+    private static void PromptSwitching()
+    {
+        const string folder = "smoke";
+        const string otherFolder = "smoke-other";
+        string ConfigPath(string name) => PublicParams.GetTemplateFilePath(TemplateType.TemplateConfig, name);
+        string PromptPath(string f, string n) => PublicParams.GetTemplateFilePath(f, TemplateType.Prompt, n);
+        void WritePrompt(string f, string n, string tag)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(PromptPath(f, n))!);
+            JsonPersister.Save(new[] { ExampleDialogue.System(tag + "-system"), ExampleDialogue.Input(tag + "-example-user"),
+                ExampleDialogue.Output(tag + "-example-assistant"), ExampleDialogue.Input(tag + "-prefix:") }, PromptPath(f, n));
+        }
+        var a = TaskFor(TranslateDataType.Txt, "prompt-a", "out.txt");
+        var b = TaskFor(TranslateDataType.Txt, "prompt-b", "out.txt");
+        var template = a.TemplateConfigParams;
+        template.PromptTemplate = "base-prompt";
+        WritePrompt(folder, "base-prompt", "BASE");
+        WritePrompt(folder, "alternate", "SELECTED");
+        WritePrompt(otherFolder, "alternate", "WRONGFOLDER");
+        WritePrompt(otherFolder, "base-prompt", "OTHERBASE");
+        JsonPersister.Save(template, ConfigPath("promptconfig"));
+        template.TemplateDic = otherFolder;
+        JsonPersister.Save(template, ConfigPath("promptconfig-other"));
+        template.TemplateDic = folder;
+        a.TemplateConfig = b.TemplateConfig = new Template { Name = "promptconfig" };
+        string savePath = FileFor(a, GenerateFileType.Config);
+        void Persist() => JsonPersister.Save(new ConfigSave_Translate { TemplateConfig = a.TemplateConfig!.Name,
+            RequestOverrides = a.RequestOverrides }, savePath);
+        Persist();
+        var before = File.ReadAllBytes(savePath);
+        var sharedBefore = File.ReadAllBytes(ConfigPath("promptconfig"));
+
+        var canonical = PromptPath(folder, "alternate");
+        WritePrompt(folder, "alternate_bak", "RECOVERED");
+        var backup = PromptPath(folder, "alternate_bak");
+        byte[] canonicalBefore = File.ReadAllBytes(canonical), backupBefore = File.ReadAllBytes(backup);
+        var discard = ViewModel_TaskConfigView.Create(a);
+        Check(discard.SelectedPrompt!.Override is null && discard.PromptPreview.Contains("BASE-system"),
+            "prompt defaults to inheritance");
+        discard.SelectedPrompt = discard.PromptChoices.Single(o => o.Override?.Name == "alternate");
+        Check(discard.PromptChoices.All(o => o.Override?.Name != "alternate_bak") &&
+              discard.PromptPreview.Contains("SELECTED-prefix") && !discard.PromptPreview.Contains("RECOVERED") &&
+              discard.ValidateError(), "preview uses canonical, no backup choice");
+        Check(a.RequestOverrides is null && File.ReadAllBytes(savePath).SequenceEqual(before) &&
+              File.ReadAllBytes(canonical).SequenceEqual(canonicalBefore) && File.ReadAllBytes(backup).SequenceEqual(backupBefore),
+              "preview/cancel preserves canonical, backup and task");
+        var edit = ViewModel_TaskConfigView.Create(a);
+        edit.SelectedPrompt = edit.PromptChoices.Single(o => o.Override?.Name == "alternate");
+        edit.Single.Temperature = "0";
+        edit.CopyTo(a); Persist();
+        var persisted = JsonPersister.Load<ConfigSave_Translate>(savePath);
+        Check(persisted.RequestOverrides?.Prompt == new TaskPromptOverride(folder, "alternate") &&
+              persisted.RequestOverrides.Single?.Temperature == 0 && b.RequestOverrides is null,
+              "prompt and request parameter override persisted, isolated");
+        a.RequestOverrides = persisted.RequestOverrides;
+        var reopen = ViewModel_TaskConfigView.Create(a);
+        Check(reopen.SelectedPrompt?.Override == persisted.RequestOverrides.Prompt &&
+              reopen.PromptPreview.Contains("SELECTED-system"), "prompt selection reload");
+        reopen.ResetRequestOverrides();
+        Check(reopen.SelectedPrompt?.Override == persisted.RequestOverrides.Prompt, "reset request parameters retains prompt choice");
+        reopen.TemplateConfig = new Template { Name = "promptconfig-other" };
+        Check(!reopen.ValidateError() && reopen.PromptNote.Contains("文件夹") &&
+              !reopen.PromptPreview.Contains("WRONGFOLDER"), "same basename in different folder requires explicit choice");
+        reopen.SelectedPrompt = reopen.PromptChoices.Single(o => o.Override is null);
+        Check(reopen.ValidateError() && reopen.PromptPreview.Contains("OTHERBASE-system"), "inheritance resolves changed directory");
+
+        // Shared config changes while queued. Even a same-name file in the
+        // newly selected directory must not silently receive the override.
+        template.TemplateDic = otherFolder;
+        JsonPersister.Save(template, ConfigPath("promptconfig"));
+        bool mismatch = false;
+        try { TaskRequestOverrides.LoadForRun(ConfigPath("promptconfig"), a.RequestOverrides); }
+        catch (AITranslator.Exceptions.KnownException) { mismatch = true; }
+        Check(mismatch, "queued folder mismatch stops before translator");
+        template.TemplateDic = folder;
+        JsonPersister.Save(template, ConfigPath("promptconfig"));
+        a.TemplateConfigParams = TaskRequestOverrides.LoadForRun(ConfigPath("promptconfig"), a.RequestOverrides);
+        b.TemplateConfigParams = TaskRequestOverrides.LoadForRun(ConfigPath("promptconfig"), b.RequestOverrides);
+        Check(a.TemplateConfigParams.PromptTemplate == "alternate" &&
+              b.TemplateConfigParams.PromptTemplate == "base-prompt" &&
+              a.TemplateConfigParams.CleanTemplate == template.CleanTemplate &&
+              a.TemplateConfigParams.VerificationTemplate == template.VerificationTemplate &&
+              a.TemplateConfigParams.ReplaceTemplate == template.ReplaceTemplate, "override only selected prompt");
+
+        TxtPersister.Save(["駅", "橋"], FileFor(a, GenerateFileType.Source));
+        TxtTranslateData.Clear(a.DicName, PublicParams.GetTemplateFilePath(folder, TemplateType.Clean, "test"), default);
+        TxtPersister.Save(["駅"], FileFor(b, GenerateFileType.Source));
+        TxtTranslateData.Clear(b.DicName, PublicParams.GetTemplateFilePath(folder, TemplateType.Clean, "test"), default);
+        var worker = new TxtTranslator(a);
+        Check(!File.Exists(backup) && File.ReadAllBytes(canonical).SequenceEqual(backupBefore),
+              "real worker preserves existing backup recovery behavior");
+        void Plain(JObject body, string tag, string excluded)
+        {
+            var messages = (JArray)body["messages"]!;
+            Check(messages.Any(m => (string?)m["role"] == "system" && (string?)m["content"] == tag + "-system") &&
+                  messages.Any(m => (string?)m["role"] == "assistant" && (string?)m["content"] == tag + "-example-assistant") &&
+                  (string?)messages.Last!["role"] == "user" && ((string?)messages.Last!["content"])!.StartsWith(tag + "-prefix:") &&
+                  !messages.ToString().Contains(excluded), "plain HTTP has selected roles and live prefix");
+        }
+        using var paused = new BodyHandler("wrong row count", "OK first", "unused") { FailAt = 3 };
+        using var api = new OpenAICommunicator("http://127.0.0.1:9999", null, "mock", null, paused);
+        RunHttpWorker(worker, api, pauseExpected: true);
+        Check(paused.Bodies.Count == 3, "expected batch/single/interruption");
+        foreach (var body in paused.Bodies) Plain(body, "RECOVERED", "BASE-");
+        var checkpoint = File.ReadAllBytes(FileFor(a, GenerateFileType.Successful));
+
+        using var other = new BodyHandler("OK B");
+        using var otherApi = new OpenAICommunicator("http://127.0.0.1:9999", null, "mock", null, other);
+        RunHttpWorker(new TxtTranslator(b), otherApi, pauseExpected: false);
+        Plain(other.Bodies.Single(), "BASE", "RECOVERED-");
+
+        var reset = ViewModel_TaskConfigView.Create(a);
+        reset.SelectedPrompt = reset.PromptChoices.Single(o => o.Override is null);
+        reset.CopyTo(a); Persist();
+        Check(JsonPersister.Load<ConfigSave_Translate>(savePath).RequestOverrides?.Prompt is null &&
+              a.RequestOverrides?.Single?.Temperature == 0, "restore prompt inheritance retains independent parameters");
+        Check(a.TemplateConfigParams.PromptTemplate == "alternate", "old run snapshot untouched");
+        a.TemplateConfigParams = TaskRequestOverrides.LoadForRun(ConfigPath("promptconfig"), a.RequestOverrides);
+        var resumed = new TxtTranslator(a);
+        resumed.TranslateData.GetUntranslatedData();
+        Check(resumed.Data.Dic_NotTranslated.Count == 1 &&
+              File.ReadAllBytes(FileFor(a, GenerateFileType.Successful)).SequenceEqual(checkpoint),
+              "pause and restart only pending text");
+        using var final = new BodyHandler("OK next");
+        using var finalApi = new OpenAICommunicator("http://127.0.0.1:9999", null, "mock", null, final);
+        RunHttpWorker(resumed, finalApi, pauseExpected: false);
+        Plain(final.Bodies.Single(), "BASE", "RECOVERED-");
+        Check(TxtPersister.Load(FileFor(a, GenerateFileType.Merged)).SequenceEqual(new[] { "OK first", "OK next" }),
+              "prompt switching preserves verified translation");
+
+        // Missing override must be shown in settings and rejected at start.
+        var missing = new TaskRequestOverrides(Prompt: new(folder, "missing"));
+        a.RequestOverrides = missing;
+        var bad = ViewModel_TaskConfigView.Create(a);
+        Check(!bad.ValidateError() && bad.PromptNote.Contains("不存在"), "missing selection retained and recoverable");
+        bool missingAtStart = false;
+        try { TaskRequestOverrides.LoadForRun(ConfigPath("promptconfig"), missing); }
+        catch (AITranslator.Exceptions.KnownException) { missingAtStart = true; }
+        Check(missingAtStart && Newtonsoft.Json.JsonConvert.DeserializeObject<ConfigSave_Translate>("{}")!.RequestOverrides is null,
+              "missing override rejected; old config remains inherited");
+        Check(File.ReadAllBytes(ConfigPath("promptconfig")).SequenceEqual(sharedBefore),
+              "task selection never writes shared config");
+
+        // Actual SRT worker + real HTTP serialization, two cues to create
+        // history; both requests keep selected system/prefix but not examples/history.
+        var srt = TaskFor(TranslateDataType.Srt, "prompt-srt", "out.srt", true);
+        srt.StructuredSrt = true;
+        srt.RequestOverrides = persisted.RequestOverrides;
+        srt.TemplateConfigParams = TaskRequestOverrides.LoadForRun(ConfigPath("promptconfig"), srt.RequestOverrides);
+        SrtPersister.Save(new Dictionary<int,SrtData>
+        {
+            [7] = new(["00:00:01,000 --> 00:00:02,000", "駅"]),
+            [19] = new(["00:00:03,000 --> 00:00:04,000", "橋"])
+        }, FileFor(srt, GenerateFileType.Source));
+        using var srtHandler = new BodyHandler(
+            """{"cue_id":7,"lines":[{"line":1,"text":"OK first"}]}""",
+            """{"cue_id":19,"lines":[{"line":1,"text":"OK second"}]}""");
+        using var srtApi = new OpenAICommunicator("http://127.0.0.1:9999", null, "mock", null, srtHandler);
+        RunHttpWorker(new SrtTranslator(srt), srtApi, pauseExpected: false);
+        Check(srtHandler.Bodies.Count == 2, "actual structured SRT requests");
+        foreach (var body in srtHandler.Bodies)
+        {
+            var messages = (JArray)body["messages"]!;
+            Check(body["response_format"]?["type"]?.Value<string>() == "json_schema" &&
+                  messages.Count == 2 && (string?)messages[0]["role"] == "system" &&
+                  ((string?)messages[0]["content"])!.Contains("RECOVERED-system") &&
+                  (string?)messages[1]["role"] == "user" &&
+                  ((string?)messages[1]["content"])!.StartsWith("RECOVERED-prefix:") &&
+                  !messages.ToString().Contains("example-assistant") &&
+                  !messages.ToString().Contains("OK first") && !messages.ToString().Contains("BASE-"),
+                  "structured SRT uses selected system and live prefix, no examples/history");
+        }
+        var exported = SrtPersister.Load(FileFor(srt, GenerateFileType.Merged));
+        Check(exported[7].Text == "OK first" && exported[19].Text == "OK second", "structured SRT export through real worker");
+        Console.WriteLine("Task prompt selection, canonical preview, backup recovery, folder mismatch, saved draft and plain/SRT HTTP payloads passed.");
+    }
+
     private static void RunHttpWorker(TranslatorBase worker, OpenAICommunicator api, bool pauseExpected)
     {
         using var finished = new ManualResetEventSlim();
@@ -229,7 +407,7 @@ internal static class TranslationRecoverySmoke
         }
     }
 
-    private static TranslationTask TaskFor(TranslateDataType type, string folder, string fileName)
+    private static TranslationTask TaskFor(TranslateDataType type, string folder, string fileName, bool preserveSrtIds = false)
     {
         Directory.CreateDirectory(PublicParams.GetDicName(folder));
         var config = new ConfigSave_DefaultTemplate
@@ -238,7 +416,7 @@ internal static class TranslationRecoverySmoke
             ReplaceTemplate = "test", CleanTemplate = "test", HistoryCount = 10
         };
         config.VerifyData();
-        return new TranslationTask { DicName = folder, FileName = fileName, TranslateType = type, TemplateConfigParams = config };
+        return new TranslationTask { DicName = folder, FileName = fileName, TranslateType = type, TemplateConfigParams = config, PreserveSrtIds = preserveSrtIds };
     }
     private static string FileFor(TranslationTask task, GenerateFileType type) =>
         PublicParams.GetFileName(task.DicName, task.FileName, task.TranslateType, type);

@@ -54,6 +54,21 @@
                         <ComboBox Margin="5,0" Foreground="White" DisplayMemberPath="Name" SelectedItem="{Binding TemplateConfig}" ItemsSource="{Binding TemplateConfigs,Source={x:Static vm:ViewModelManager.ViewModel}}"/>
 
 
+                        <Border Margin="5,8,5,2" Background="#33202630" BorderBrush="#FF4B5668" BorderThickness="1" CornerRadius="6" Padding="10">
+                            <StackPanel>
+                                <TextBlock Text="本任务提示词" Foreground="White" FontWeight="SemiBold"/>
+                                <ComboBox Margin="0,6,0,3" Foreground="White" DisplayMemberPath="Label"
+                                          ItemsSource="{Binding PromptChoices}" SelectedItem="{Binding SelectedPrompt, Mode=TwoWay}"/>
+                                <TextBlock Text="默认继承模板；切换仅影响本任务下次开始。" Foreground="#FFB7C3D5" TextWrapping="Wrap" FontSize="11"/>
+                                <TextBlock Text="{Binding PromptNote}" Foreground="#FFEBC48A" TextWrapping="Wrap"/>
+                                <Expander Header="提示词模板预览" Foreground="White" Margin="0,3,0,0" IsExpanded="False">
+                                    <TextBox Text="{Binding PromptPreview, Mode=OneWay}" IsReadOnly="True"
+                                             TextWrapping="Wrap" MaxHeight="150" VerticalScrollBarVisibility="Auto"
+                                             Background="#FF1A202B" Foreground="White" BorderBrush="#FF4B5668" Padding="5"/>
+                                </Expander>
+                            </StackPanel>
+                        </Border>
+
                         <Border Margin="5,12,5,6" Background="#33202630" BorderBrush="#FF4B5668" BorderThickness="1" CornerRadius="6" Padding="10">
                             <StackPanel>
                                 <Grid>

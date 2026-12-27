@@ -16,13 +16,14 @@ public sealed record RequestStageOverrides(double? Temperature = null, uint? Max
 }
 
 public sealed record TaskRequestOverrides(RequestStageOverrides? Single = null, RequestStageOverrides? Batch = null,
-    RequestStageOverrides? Retry = null, int? HistoryCount = null)
+    RequestStageOverrides? Retry = null, int? HistoryCount = null, TaskPromptOverride? Prompt = null)
 {
     // Called only when constructing a translator, not when queuing or editing.
     public static ConfigSave_DefaultTemplate LoadForRun(string path, TaskRequestOverrides? overrides)
     {
         var snapshot = JsonPersister.Load<ConfigSave_DefaultTemplate>(path);
         if (overrides is null) return snapshot;
+        overrides.Prompt?.Apply(snapshot);
         overrides.Single?.Apply(snapshot.TranslatePrams_FirstSingle);
         overrides.Batch?.Apply(snapshot.TranslatePrams_FirstMult);
         overrides.Retry?.Apply(snapshot.TranslatePrams_Retry);
