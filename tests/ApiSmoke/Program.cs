@@ -117,6 +117,7 @@ using (var api = Create(null, null, async (_, token) =>
 CheckVersionStore();
 SubtitleSmoke.Run();
 TranslationRecoverySmoke.Run();
+BufferedLogSmoke.Run();
 Console.WriteLine("API and version store smoke checks passed.");
 
 if (args is ["--managed-llama", var executable, var modelPath])

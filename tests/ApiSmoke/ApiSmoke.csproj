@@ -48,6 +48,7 @@
     <Compile Include="../../AITranslator/Translator/Tools/LineBreakOperator.cs" />
     <Compile Include="../../AITranslator/Translator/Models/ConfigSave_DefaultTemplate.cs" />
     <Compile Include="../../AITranslator/View/Models/KeyValueStr.cs" />
+    <Compile Include="../../AITranslator/View/Models/BufferedLog.cs" />
     <Compile Include="../../AITranslator/Translator/Models/TaskRequestOverrides.cs" />
     <Compile Include="../../AITranslator/Translator/Models/TaskPromptOverride.cs" />
     <Compile Include="../../AITranslator/Translator/Translation/SrtTranslator.cs" />

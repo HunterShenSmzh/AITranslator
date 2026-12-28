@@ -34,7 +34,13 @@ namespace AITranslator
             //初始化ViewModel
             ViewModel vm = ViewModelManager.ViewModel;
             vm.Dispatcher = Dispatcher;
-            vm.Consoles.CollectionChanged += Consoles_CollectionChanged;
+            vm.LogsBatchUpdated += uc_Logs.ViewToItem;
+            vm.StartLogs();
+            Closed += (_, _) =>
+            {
+                vm.LogsBatchUpdated -= uc_Logs.ViewToItem;
+                vm.StopLogs();
+            };
             CheckTemplateChanged();
             Task.Factory.StartNew(CheckTemplateChangedCycle, TaskCreationOptions.LongRunning);
         }
@@ -119,12 +125,6 @@ namespace AITranslator
         {
             tbIcon.CloseTrayPopup();
             await AnimClose();
-        }
-
-        private void Consoles_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
-        {
-            if (e.Action == NotifyCollectionChangedAction.Add)
-                uc_Logs.ViewToItem();   // 滚动到最后
         }
 
         private void tbIcon_TrayLeftMouseDoubleClick(object sender, RoutedEventArgs e) => AnimShow();

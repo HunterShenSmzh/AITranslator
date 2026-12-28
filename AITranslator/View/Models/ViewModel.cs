@@ -59,8 +59,13 @@ namespace AITranslator.View.Models
         /// <summary>
         /// 控制台输出内容
         /// </summary>
-        [ObservableProperty]
-        private ObservableQueue<string> consoles = new ObservableQueue<string>(200);
+        private readonly BufferedLog logs = new();
+        public ReadOnlyObservableCollection<LogEntry> Consoles => logs.Entries;
+        internal event Action? LogsBatchUpdated
+        {
+            add => logs.BatchUpdated += value;
+            remove => logs.BatchUpdated -= value;
+        }
         /// <summary>
         /// 是否手动翻译中
         /// </summary>
@@ -177,19 +182,23 @@ namespace AITranslator.View.Models
         /// 在控制台中打印日志
         /// </summary>
         /// <param name="Msg">要被打印的日志</param>
-        internal void ConsoleWriteLine(string Msg)
+        internal void ConsoleWriteLine(string Msg) => logs.Write(Msg);
+
+        // Start after the window has its dispatcher. Messages written earlier are also retained.
+        internal void StartLogs()
         {
-            if (Dispatcher.HasShutdownStarted)
-                return;
-            try
+            logs.Start(action =>
             {
-                Dispatcher.Invoke(() => Consoles.Enqueue(Msg));
-            }
-            catch (TaskCanceledException)//如果此时UI线程已经停止，则略过
-            {
-                return;
-            }
+                if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return false;
+                try
+                {
+                    return Dispatcher.BeginInvoke(DispatcherPriority.Background, action).Status
+                        != DispatcherOperationStatus.Aborted;
+                }
+                catch (InvalidOperationException) { return false; }
+            });
         }
+        internal void StopLogs() => logs.Stop();
 
         [RelayCommand]
         private void CloseAddTaskPopup() => AddTaskPopupShow = false;
@@ -321,7 +330,7 @@ namespace AITranslator.View.Models
         [RelayCommand]
         private void ClearLogs()
         {
-            Consoles.Clear();
+            logs.Clear();
         }
 
         [RelayCommand]
