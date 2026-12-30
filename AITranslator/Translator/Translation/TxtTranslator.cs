@@ -47,8 +47,11 @@ namespace AITranslator.Translator.Translation
             List<string> mergeValues = new List<string>();
 
             //遍历未被翻译的数据
+            // 每轮翻译前重建待翻译集合，遍历期间不修改。
+            int remaining = Data.Dic_NotTranslated.Count;
             foreach (var kv in Data.Dic_NotTranslated)
             {
+                --remaining;
                 int key = kv.Key;
                 string value = kv.Value;
 
@@ -60,7 +63,7 @@ namespace AITranslator.Translator.Translation
                 length += value.Length;
 
 
-                if (length > MaxLength || kv.Equals(Data.Dic_NotTranslated.Last()))
+                if (length > MaxLength || remaining == 0)
                 {
                     MarkTextActive(mergeKeys.Select(TextWorkbench.TxtKey));
                     string[] results;

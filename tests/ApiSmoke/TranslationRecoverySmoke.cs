@@ -46,6 +46,7 @@ internal static class TranslationRecoverySmoke
             AutomaticRetry();
             PauseResume();
             EmptyTasks();
+            BatchBoundaries();
             LargeSummary();
             LargeWorkbench();
             QuickSettings();
@@ -782,6 +783,92 @@ internal static class TranslationRecoverySmoke
             Check(task.Progress == 100 && translator.TranslateData.GetProgress() == 100 &&
                 task.ProgressSummary!.StatusText == "没有待翻译内容", "empty input has finite inline state, no requests");
         }
+    }
+
+    private static void BatchBoundaries()
+    {
+        const string prefix = "input:";
+        JsonPersister.Save(new[] { ExampleDialogue.System("batch test"), new ExampleDialogue("user", prefix) },
+            PublicParams.GetTemplateFilePath("smoke", TemplateType.Prompt, "batch-boundary"));
+        foreach (var type in new[] { TranslateDataType.Txt, TranslateDataType.KV, TranslateDataType.Tpp })
+        foreach (bool single in new[] { false, true })
+        {
+            // Deliberately expand the short source markers in the replacement
+            // stage, so batching must still use the replaced lengths.
+            bool txt = type == TranslateDataType.Txt;
+            int half = txt ? 100 : 50;
+            string[] source = single ? ["{A}"] : ["{A}", "{B}", "c", "d"];
+            string[] input = single ? [new string('A', half * 2)]
+                : [new string('A', half), new string('B', half), "c", "d"];
+            var task = TaskFor(type, $"batch-{type}-{single}", type == TranslateDataType.Tpp ? "out" : "out.txt");
+            task.TemplateConfigParams.PromptTemplate = "batch-boundary";
+            task.TemplateConfigParams.HistoryCount = 10;
+            task.TemplateConfigParams.TranslatePrams_FirstSingle.MaxTokens = 111;
+            task.TemplateConfigParams.TranslatePrams_FirstMult.MaxTokens = 222;
+            task.Replaces.Add(new("{A}", input[0]));
+            if (!single) task.Replaces.Add(new("{B}", input[1]));
+            string path = FileFor(task, GenerateFileType.Source);
+            switch (type)
+            {
+                case TranslateDataType.Txt: TxtPersister.Save(source.ToList(), path); break;
+                case TranslateDataType.KV:
+                    JsonPersister.Save(source.ToDictionary(x => x), path); break;
+                default:
+                    CsvPersister.SaveToFolder(path, new() { ["lines.csv"] = source.ToDictionary(x => x, _ => (string?)"") }); break;
+            }
+            TranslatorBase worker = type switch
+            {
+                TranslateDataType.Txt => new TxtTranslator(task),
+                TranslateDataType.KV => new KVTranslator(task),
+                _ => new TppTranslator(task)
+            };
+            string[] translated = Enumerable.Range(1, source.Length).Select(i => "OK " + i).ToArray();
+            // TXT uses >200 and thus includes c in the first batch; the
+            // other formats use >=100. Exact threshold-only single rows
+            // must still flush using the single request parameters.
+            int first = single ? 1 : txt ? 3 : 2;
+            string[] expected = single ? [prefix + input[0]] :
+                [prefix + (txt ? "" : "\n") + string.Join('\n', input.Take(first)),
+                 prefix + (!txt ? "\n" : "") + string.Join('\n', input.Skip(first))];
+            string[] replies = single ? translated :
+                [string.Join('\n', translated.Take(first)), string.Join('\n', translated.Skip(first))];
+            using var handler = new BodyHandler(replies);
+            using var api = new OpenAICommunicator("http://127.0.0.1:9999", null, "mock", null, handler);
+            RunHttpWorker(worker, api, pauseExpected: false);
+            Check(handler.Bodies.Count == expected.Length, type + " exact batch request count");
+            for (int i = 0; i < expected.Length; i++)
+            {
+                var body = handler.Bodies[i];
+                Check((string?)body["messages"]!.Last!["content"] == expected[i], type + " exact ordered request and newline");
+                bool multi = !single && (i == 0 || !txt);
+                Check((int?)body["max_tokens"] == (multi ? 222 : 111), type + " correct single/multi request parameters");
+                if (i == 1)
+                {
+                    var history = ((JArray)body["messages"]!).Where(m => (string?)m["role"] == "assistant").Select(m => (string?)m["content"]);
+                    Check(history.SequenceEqual(translated.Take(first)), type + " history retains previous verified rows");
+                }
+            }
+            CheckSummary(task, true, source.Length, 0, 0);
+            var saved = ReadRows(task);
+            Check(saved.Select(r => r.Original).SequenceEqual(source) &&
+                  saved.Select(r => r.Translation).SequenceEqual(translated) &&
+                  saved.All(r => r.Status == TextRowStatus.Verified), type + " all rows persisted in order");
+            switch (type)
+            {
+                case TranslateDataType.Txt:
+                    Check(TxtPersister.Load(FileFor(task, GenerateFileType.Merged)).SequenceEqual(translated), "TXT exact batch export");
+                    break;
+                case TranslateDataType.KV:
+                    var kv = JsonPersister.Load<Dictionary<string, string>>(FileFor(task, GenerateFileType.Merged));
+                    Check(source.Select(x => kv[x]).SequenceEqual(translated), "KV exact batch export");
+                    break;
+                default:
+                    var csv = CsvPersister.LoadMergeDicFromFolder(FileFor(task, GenerateFileType.Merged));
+                    Check(source.Select(x => csv["lines.csv||" + x]).SequenceEqual(translated), "CSV exact batch export");
+                    break;
+            }
+        }
+        Console.WriteLine("TXT/KV/CSV exact batch boundaries, replacements, history, single/multi HTTP payloads and exports passed.");
     }
 
     private static void LargeSummary()
