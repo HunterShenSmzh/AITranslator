@@ -26,48 +26,79 @@
         <ListBox.ItemTemplate>
             <DataTemplate DataType="{x:Type vm:TranslationTask}">
                 <Border Padding="5" BorderBrush="Gray" BorderThickness="1" CornerRadius="3" MinHeight="52" Width="{calc:Binding '(ActualWidth - 10) less 0 ? 0 : (ActualWidth - 10)',ElementName=list_UnfinishedTasks}">
-                    <DockPanel>
-                        <ProgressBar VerticalAlignment="Bottom" Height="4" DockPanel.Dock="Bottom" Foreground="MediumPurple" BorderThickness="0" Value="{Binding Progress}" Maximum="100" Background="#1CFFFFFF"/>
-
-                        <TextBlock DockPanel.Dock="Bottom" Margin="0,3,0,3" FontSize="11" Foreground="LightGray"
-                                   TextWrapping="Wrap" Text="{Binding ProgressSummary.StatusText}"
-                                   ToolTip="已处理包含待修正项；已校验才是通过规则的结果。">
+                    <StackPanel>
+                        <TextBlock Foreground="#FFD2D9DC" TextTrimming="CharacterEllipsis" Text="{Binding FileName}" ToolTip="{Binding FileName}"/>
+                        <WrapPanel Margin="0,3,0,0">
+                            <TextBlock Foreground="Gray" Margin="0,0,8,0" Text="{Binding State,Converter={StaticResource TaskStateToString}}"/>
+                            <TextBlock Foreground="Gray" Margin="0,0,8,0" Text="{Binding Progress,StringFormat={}{0:0.00}%}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding TranslateType}" Value="Srt">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Foreground="Gray" Visibility="{Binding State,Converter={StaticResource TaskStateToSpeedVisibility}}" Text="{Binding Speed,StringFormat={}{0:0.##} Tokens/s}"/>
+                        </WrapPanel>
+                        <TextBlock Margin="0,3,0,2" Text="进度明细不可用" Foreground="LightGray">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding ProgressSummary}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding TranslateType}" Value="Srt">
                                             <Setter Property="Visibility" Value="Collapsed"/>
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
-
-                        <controls:ViewButton DockPanel.Dock="Bottom" Content="字幕工作台" Height="20" Margin="0,3,0,3" HorizontalAlignment="Left" Padding="6,0" Command="{Binding OpenSrtWorkbenchCommand}">
-                            <controls:ViewButton.Style>
-                                <Style TargetType="{x:Type controls:ViewButton}" BasedOn="{StaticResource {x:Type controls:ViewButton}}">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
+                        <ContentControl Content="{Binding ProgressSummary}" ContentTemplate="{StaticResource NonSrtTaskCardSummary}">
+                            <ContentControl.Style>
+                                <Style TargetType="ContentControl">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                     <Style.Triggers>
-                                        <DataTrigger Binding="{Binding TranslateType}" Value="Srt">
-                                            <Setter Property="Visibility" Value="Visible"/>
+                                        <DataTrigger Binding="{Binding ProgressSummary}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
                                         </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </controls:ViewButton.Style>
-                        </controls:ViewButton>
-                        <controls:ViewButton DockPanel.Dock="Bottom" Content="翻译工作台" Height="20" Margin="0,3,0,3" HorizontalAlignment="Left" Padding="6,0" Command="{Binding OpenTextWorkbenchCommand}">
-                            <controls:ViewButton.Style>
-                                <Style TargetType="{x:Type controls:ViewButton}" BasedOn="{StaticResource {x:Type controls:ViewButton}}">
-                                    <Setter Property="Visibility" Value="Visible"/>
-                                    <Style.Triggers>
                                         <DataTrigger Binding="{Binding TranslateType}" Value="Srt">
                                             <Setter Property="Visibility" Value="Collapsed"/>
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
-                            </controls:ViewButton.Style>
-                        </controls:ViewButton>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                            </ContentControl.Style>
+                        </ContentControl>
+                        <WrapPanel Margin="0,2,0,3">
+                            <controls:ViewButton Content="字幕工作台" Height="24" Margin="0,2,5,2" HorizontalAlignment="Left" Padding="6,0" Command="{Binding OpenSrtWorkbenchCommand}">
+                                <controls:ViewButton.Style>
+                                    <Style TargetType="{x:Type controls:ViewButton}" BasedOn="{StaticResource {x:Type controls:ViewButton}}">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding TranslateType}" Value="Srt">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:ViewButton.Style>
+                            </controls:ViewButton>
+                            <controls:ViewButton Content="翻译工作台" Height="24" Margin="0,2,5,2" HorizontalAlignment="Left" Padding="6,0" Command="{Binding OpenTextWorkbenchCommand}">
+                                <controls:ViewButton.Style>
+                                    <Style TargetType="{x:Type controls:ViewButton}" BasedOn="{StaticResource {x:Type controls:ViewButton}}">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding TranslateType}" Value="Srt">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:ViewButton.Style>
+                            </controls:ViewButton>
                             <controls:ViewButton Margin="0,0,2,0" Width="24" Height="24" EnableAnimation="Horizontal" IsEnabled="{Binding State,Converter={StaticResource TaskStateToEnable},ConverterParameter='Set'}" Visibility="{calc:Binding 'Opacity != 0',FalseToVisibility=Collapsed,RelativeSource={RelativeSource Mode=Self}}" ToolTip="设置翻译参数" Command="{Binding TransConfigCommand}">
                                 <Button.Content>
                                     <Viewbox Margin="4">
@@ -75,20 +106,8 @@
                                     </Viewbox>
                                 </Button.Content>
                             </controls:ViewButton>
-                            <controls:ViewButton Margin="0,0,2,0" Width="24" Height="24" EnableAnimation="Horizontal" IsEnabled="{Binding State,Converter={StaticResource TaskStateToEnable},ConverterParameter='Merge'}" Visibility="{calc:Binding 'Opacity != 0',FalseToVisibility=Collapsed,RelativeSource={RelativeSource Mode=Self}}" ToolTip="重翻错误部分" Command="{Binding ReTranslateFailedCommand}">
-                                <Button.Content>
-                                    <Viewbox Margin="3,2.5,3,3.5">
-                                        <Path Fill="{Binding Foreground, RelativeSource={RelativeSource Mode=FindAncestor, AncestorType={x:Type Button}}}" Data="M511.12717473 65.46376948v84.25211895c199.84602618 0 362.28411157 162.43808535 362.28411152 362.28411157S710.97320093 874.28411157 511.12717473 874.28411157 148.84306315 711.84602618 148.84306315 512c0-85.93716134 31.00477979-169.1782549 85.93716137-234.22089074V387.30686393h84.25211896v-261.1815688h-271.2918231v84.25211899h134.1293734c-75.15289014 81.89305963-117.2789496 189.73577193-117.27894959 301.62258588 0 246.35319584 200.18303466 446.53623052 446.53623054 446.53623052S957.66340525 758.35319584 957.66340525 512 757.48037059 65.46376948 511.12717473 65.46376948zM642.56048033 497.84564401l-192.43183971-111.21279707c-1.68504239-1.01102544-3.70709323 0.33700849-3.70709326 2.35905939v222.42559403c0 2.02205085 2.02205085 3.03307629 3.70709326 2.35905937l192.43183971-111.21279704c1.68504239-1.01102544 1.68504239-3.70709323 0-4.71811868z"/>
-                                    </Viewbox>
-                                </Button.Content>
-                            </controls:ViewButton>
-                            <controls:ViewButton Margin="0,0,2,0" Width="24" Height="24" EnableAnimation="Horizontal" IsEnabled="{Binding State,Converter={StaticResource TaskStateToEnable},ConverterParameter='Merge'}" Visibility="{calc:Binding 'Opacity != 0',FalseToVisibility=Collapsed,RelativeSource={RelativeSource Mode=Self}}" ToolTip="合并" Command="{Binding MergeCommand}">
-                                <Button.Content>
-                                    <Viewbox Margin="2.5,2.5,4,4">
-                                        <Path Fill="{Binding Foreground, RelativeSource={RelativeSource Mode=FindAncestor, AncestorType={x:Type Button}}}" Data="M589.44 648.32v188.8h268.8V174.4h-268.8v189.76H540.8V128h365.76v757.44H540.8v-237.12zM672 528.32h131.2v-44.8H672v-94.08l-131.2 116.16 131.2 116.48zM432.96 648.32v188.8h-268.8V174.4h268.8v189.76h48.64V128H115.84v757.44h365.76v-237.12zM352 483.52H220.48v44.8H352v93.76l129.92-116.48L352 389.44z"/>
-                                    </Viewbox>
-                                </Button.Content>
-                            </controls:ViewButton>
+                            <controls:ViewButton Margin="0,0,2,0" Width="64" Height="24" EnableAnimation="Horizontal" IsEnabled="{Binding State,Converter={StaticResource TaskStateToEnable},ConverterParameter='Merge'}" Visibility="{calc:Binding 'Opacity != 0',FalseToVisibility=Collapsed,RelativeSource={RelativeSource Mode=Self}}" ToolTip="重翻错误部分" Command="{Binding ReTranslateFailedCommand}" Content="重翻错误"/>
+                            <controls:ViewButton Margin="0,0,2,0" Width="64" Height="24" EnableAnimation="Horizontal" IsEnabled="{Binding State,Converter={StaticResource TaskStateToEnable},ConverterParameter='Merge'}" Visibility="{calc:Binding 'Opacity != 0',FalseToVisibility=Collapsed,RelativeSource={RelativeSource Mode=Self}}" ToolTip="合并" Command="{Binding MergeCommand}" Content="合并导出"/>
                             <controls:ViewButton Margin="0,0,2,0" Width="24" Height="24" ToolTip="打开文件夹" Command="{Binding OpenDicCommand}">
                                 <Button.Content>
                                     <Viewbox Margin="4">
@@ -98,13 +117,20 @@
                             </controls:ViewButton>
                             <controls:ViewButton Margin="0,0,2,0" Width="24" Height="24" Content="{Binding State,Converter={StaticResource StartButtonText},ConverterParameter=False}" ToolTip="{Binding State,Converter={StaticResource StartButtonText},ConverterParameter=True}" Visibility="{calc:Binding 'Opacity != 0',FalseToVisibility=Collapsed,RelativeSource={RelativeSource Mode=Self}}" IsEnabled="{Binding State,Converter={StaticResource TaskStateToEnable},ConverterParameter='Start'}" Click="Button_StartOrPause_Click"/>
                             <controls:ViewButton Width="24" Height="24" FontSize="16" Content="×" ToolTip="删除" Command="{Binding RemoveCommand}"/>
-                        </StackPanel>
-                        <TextBlock x:Name="tb_title" DockPanel.Dock="Top" HorizontalAlignment="Left" MaxWidth="180" Foreground="Gray" FocusVisualStyle="{x:Null}"  Text="{Binding FileName}" ToolTip="{Binding FileName}"/>
-                        <Rectangle DockPanel.Dock="Top" Margin="0,2" HorizontalAlignment="Left" MaxWidth="180" Width="{Binding ActualWidth, ElementName=tb_title}" Fill="#3CFFFFFF" Height="1"/>
-                        <TextBlock DockPanel.Dock="Left" HorizontalAlignment="Left" Width="58" Foreground="Gray" Text="{Binding Progress,StringFormat={}{0:0.00}%}"/>
-                        <TextBlock HorizontalAlignment="Left" Margin="0,0,10,0" Foreground="Gray" Text="{Binding State,Converter={StaticResource TaskStateToString}}"/>
-                        <TextBlock HorizontalAlignment="Left" Foreground="Gray" Visibility="{Binding State,Converter={StaticResource TaskStateToSpeedVisibility}}" Text="{Binding Speed,StringFormat={}{0:0.##} Tokens/s}"/>
-                    </DockPanel>
+                        </WrapPanel>
+                        <ProgressBar VerticalAlignment="Bottom" Height="4" Foreground="MediumPurple" BorderThickness="0" Value="{Binding Progress}" Maximum="100" Background="#1CFFFFFF">
+                            <ProgressBar.Style>
+                                <Style TargetType="ProgressBar">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding TranslateType}" Value="Srt">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ProgressBar.Style>
+                        </ProgressBar>
+                    </StackPanel>
                 </Border>
             </DataTemplate>
         </ListBox.ItemTemplate>

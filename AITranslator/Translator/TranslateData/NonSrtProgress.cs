@@ -13,6 +13,14 @@ public sealed record NonSrtProgress(bool IsCleaned, int Eligible, int Verified, 
     public string StatusText => !IsCleaned ? "清理完成后显示进度" : Eligible == 0 ? "没有待翻译内容" :
         $"已处理 {Verified + Failed}/{Eligible} · 已校验 {Verified} · 待修正 {Failed} · 待处理 {Pending}" +
         (Exported ? " · 已导出" : Retrying ? " · 重试中" : "");
+    // Task cards emphasize validated output, not the total number of attempts.
+    public bool HasFailures => Failed > 0;
+    public double VerifiedPercent => !IsCleaned || Eligible == 0 ? 0 : 100.0 * Verified / Eligible;
+    public string CardHeadline => !IsCleaned ? "清理完成后显示进度" : Eligible == 0 ? "没有待翻译内容" :
+        (HasFailures ? $"待修正 {Failed} 条 · " : "") + $"已校验 {Verified}/{Eligible}";
+    public string CardDetails => (IsCleaned && Eligible != 0
+        ? $"已处理 {Verified + Failed}/{Eligible} · 待处理 {Pending} · " : "") +
+        (Exported ? "已导出" : "尚未导出") + (Retrying ? " · 重试中" : "");
     public NonSrtProgress ForRetry() => this with { Failed = 0, Exported = false, Retrying = false };
 
     public static NonSrtProgress Capture<TKey, TValue>(int total, Func<TKey, bool> eligible,

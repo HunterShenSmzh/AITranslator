@@ -42,6 +42,7 @@ internal static class TranslationRecoverySmoke
             Kv(false);
             Kv(true);
             MToolMetadata();
+            TaskCardExportState();
             Txt();
             AutomaticRetry();
             PauseResume();
@@ -651,6 +652,74 @@ internal static class TranslationRecoverySmoke
         Console.WriteLine("MTool literal import, exact raw metadata, worker retries, legacy checkpoints, filtered/empty export passed.");
     }
 
+    private static void TaskCardExportState()
+    {
+        var rows = Enumerable.Range(0, 10).ToDictionary(i => $"駅{i}", i => $"駅{i}");
+        foreach (bool failed in new[] { true, false })
+        {
+            var task = TaskFor(TranslateDataType.KV, "card-" + failed, "out.json");
+            JsonPersister.Save(rows, FileFor(task, GenerateFileType.Source));
+            string batch = string.Join('\n', Enumerable.Range(0, 10).Select(i => failed && i == 9 ? "bad" : $"OK {i}"));
+            using var mock = new Mock(failed ? [batch, "bad final"] : [batch]);
+            var worker = new KVTranslator(task);
+            using var finished = new ManualResetEventSlim();
+            bool? paused = true;
+            mock.BeforeReply = remaining =>
+            {
+                Check(task.State == TaskState.Translating, "active card receives worker state");
+                if (remaining == (failed ? 2 : 1))
+                    Check(task.ProgressSummary!.CardHeadline == "已校验 0/10" &&
+                        task.ProgressSummary.CardDetails.Contains("尚未导出"), "active unprocessed card");
+                else
+                    Check(task.ProgressSummary!.Retrying && task.ProgressSummary.CardDetails.Contains("重试中"),
+                        "active retry detail");
+            };
+            worker.Stoped += (_, e) => { paused = e.IsPause; finished.Set(); };
+            CommunicatorFactory.Next = mock;
+            try
+            {
+                worker.Start();
+                Check(finished.Wait(TimeSpan.FromSeconds(30)) && mock.Remaining == 0 &&
+                    paused == (failed ? (bool?)null : false), "worker reports needs-merge vs completed");
+            }
+            finally { CommunicatorFactory.Next = null; }
+            if (failed)
+            {
+                // The desktop stop handler maps null to WaitMerge; the headless
+                // test exercises its actual worker and the same saved summary path.
+                task.State = TaskState.WaitMerge;
+                CheckSummary(task, false, 9, 1, 0);
+                Check(task.Progress == 100 && task.ProgressSummary!.VerifiedPercent == 90 &&
+                    task.ProgressSummary.CardHeadline == "待修正 1 条 · 已校验 9/10" &&
+                    task.ProgressSummary.CardDetails == "已处理 10/10 · 待处理 0 · 尚未导出" &&
+                    !File.Exists(FileFor(task, GenerateFileType.Merged)), "WaitMerge is not fully validated or exported");
+                Check(NonSrtProgress.ReadSaved(task.DicName, task.FileName, task.TranslateType, false) == task.ProgressSummary,
+                    "WaitMerge reloaded");
+                // The existing confirmed Merge command calls this worker method.
+                worker.MergeData();
+                Check(task.State == TaskState.Completed, "manual merge completed state");
+                CheckSummary(task, true, 9, 1, 0);
+                var reopened = NonSrtProgress.ReadSaved(task.DicName, task.FileName, task.TranslateType, true);
+                Check(reopened.CardHeadline == "待修正 1 条 · 已校验 9/10" &&
+                    reopened.CardDetails == "已处理 10/10 · 待处理 0 · 已导出" &&
+                    reopened.VerifiedPercent == 90 && reopened.HasFailures, "exported with unresolved failure on reopen");
+                Check(JsonPersister.Load<Dictionary<string,string>>(FileFor(task, GenerateFileType.Merged))["駅9"] == "bad final",
+                    "explicit merge still exports rejected attempt by design");
+            }
+            else
+            {
+                CheckSummary(task, true, 10, 0, 0);
+                var reopened = NonSrtProgress.ReadSaved(task.DicName, task.FileName, task.TranslateType, true);
+                Check(reopened.CardHeadline == "已校验 10/10" && reopened.CardDetails.Contains("已导出") &&
+                    !reopened.HasFailures && reopened.VerifiedPercent == 100, "clean export has no false warning");
+            }
+        }
+        var unclean = new NonSrtProgress(false, 0, 0, 0);
+        Check(unclean.CardHeadline == "清理完成后显示进度" && unclean.VerifiedPercent == 0 &&
+            !unclean.HasFailures && unclean.CardDetails == "尚未导出", "unclean card no fabricated progress");
+        Console.WriteLine("Task card validated progress, WaitMerge, manual export, reopen and clean export passed.");
+    }
+
     private static void Txt()
     {
         var task = TaskFor(TranslateDataType.Txt, "txt", "out.txt");
@@ -752,6 +821,10 @@ internal static class TranslationRecoverySmoke
         {
             translator.Start();
             Check(finished.Wait(TimeSpan.FromSeconds(30)) && paused == true, "worker interruption recorded");
+            var card = task.ProgressSummary!;
+            Check(card.CardHeadline == "已校验 1/2" && card.VerifiedPercent == 50 &&
+                card.CardDetails.Contains("待处理 1") && card.CardDetails.Contains("尚未导出") &&
+                !card.Retrying, "paused card retains verified progress");
             var rows = task.TextWorkbench!.ReadSince(-1).Rows;
             Check(rows.SequenceEqual(ReadRows(task)) && rows[0].Status == TextRowStatus.Verified &&
                 rows[1].Status == TextRowStatus.Pending, "pause clears active row without losing successful checkpoint");
@@ -781,7 +854,10 @@ internal static class TranslationRecoverySmoke
             RunWorker(translator, mock, 0);
             CheckSummary(task, true, 0, 0, 0);
             Check(task.Progress == 100 && translator.TranslateData.GetProgress() == 100 &&
-                task.ProgressSummary!.StatusText == "没有待翻译内容", "empty input has finite inline state, no requests");
+                task.ProgressSummary!.StatusText == "没有待翻译内容" &&
+                task.ProgressSummary.CardHeadline == "没有待翻译内容" &&
+                task.ProgressSummary.CardDetails == "已导出" && task.ProgressSummary.VerifiedPercent == 0 &&
+                !task.ProgressSummary.HasFailures, "empty input has finite inline state, no requests");
         }
     }
 

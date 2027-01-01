@@ -11,4 +11,35 @@
         <ResourceDictionary Source="pack://application:,,,/AITranslator;component/View/Style/Styles_ScrollViewer.xaml"/>
         <ResourceDictionary Source="pack://application:,,,/AITranslator;component/View/Style/LogView.xaml"/>
     </ResourceDictionary.MergedDictionaries>
+    <DataTemplate x:Key="NonSrtTaskCardSummary">
+        <StackPanel Margin="0,3,0,2">
+            <TextBlock Text="{Binding CardHeadline, FallbackValue=进度明细不可用}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="#FFD2D9DC"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasFailures}" Value="True">
+                                <Setter Property="Foreground" Value="#FFFFC478"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+            <ProgressBar Margin="0,5,0,3" Height="4" Maximum="100" Value="{Binding VerifiedPercent, Mode=OneWay, FallbackValue=0}"
+                         Foreground="MediumPurple" BorderThickness="0" Background="#1CFFFFFF"
+                         ToolTip="已校验进度，不包含待修正项">
+                <ProgressBar.Style>
+                    <Style TargetType="ProgressBar">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Eligible, FallbackValue=0}" Value="0">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ProgressBar.Style>
+            </ProgressBar>
+            <TextBlock Text="{Binding CardDetails, FallbackValue=''}" Foreground="LightGray" FontSize="11" TextWrapping="Wrap"
+                       ToolTip="已处理包含待修正项；导出不代表全部校验通过。"/>
+        </StackPanel>
+    </DataTemplate>
 </ResourceDictionary>
