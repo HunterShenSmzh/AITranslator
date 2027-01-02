@@ -7,6 +7,12 @@ using AITranslator.Translator.Models;
 using AITranslator.Translator.Tools;
 using Newtonsoft.Json.Linq;
 
+if (args is ["--published-template-smoke"])
+{
+    TranslationRecoverySmoke.RunPublishedTemplates();
+    return;
+}
+
 const string Address = "https://example.test/gateway/v1/";
 const string SuccessJson = """{"choices":[{"message":{"content":" translated "}}],"usage":{"completion_tokens":12}}""";
 

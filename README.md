@@ -7,6 +7,12 @@
 3. srt字幕文件
 4. txt文本文件
 
+#### 运行环境
+- 当前开发版本使用 .NET 10 LTS。Windows x64 桌面版（框架依赖发布）需安装 [Microsoft .NET 10 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0)，仅安装普通 .NET Runtime 不够。
+- 解压完整发布文件夹后运行 AITranslator.exe，保留同目录下的模板和加载器文件夹；本地 llama.cpp 后端独立管理。
+- 开发时使用 .NET 10 SDK。原有的 .NET 8 构建请使用对应旧分支；无需卸载已有运行时。
+- 自动化回归：`dotnet run --project tests/ApiSmoke`。发布包脚本验收：在新解压的 Windows 发布文件夹作为工作目录运行 `dotnet <ApiSmoke.dll 的绝对路径> --published-template-smoke`，可在 Linux 上进行无界面的模板、模拟翻译和保存/重开测试，并不能替代原生 Windows 界面测试。
+
 #### 使用说明
 1.  打开此软件
 2.  使用内置加载器加载GGUF模型 Or 设置好OpenAI接口参数

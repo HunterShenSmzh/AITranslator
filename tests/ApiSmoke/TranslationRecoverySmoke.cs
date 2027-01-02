@@ -15,6 +15,91 @@ internal static class TranslationRecoverySmoke
         if (!value) throw new Exception("Translation recovery: " + what);
     }
 
+    // Run from the fresh unpacked Windows folder with the cross-platform
+    // ApiSmoke DLL, not from the repository. This exercises the shipped
+    // scripts through the actual worker; it is not a native WPF launch.
+    internal static void RunPublishedTemplates()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        Check(File.Exists("AITranslator.exe"), "published Windows executable present");
+        const string templateName = "字幕 日→中 ChatML";
+        string templatePath = PublicParams.GetTemplateFilePath(TemplateType.TemplateConfig, templateName);
+        var config = TaskRequestOverrides.LoadForRun(templatePath, null);
+        Check(config.TemplateDic == "日文→中文" && config.CleanTemplate == "默认" &&
+              config.VerificationTemplate == "字幕", "shipped subtitle template selects real scripts");
+        string clean = PublicParams.GetTemplateFilePath(config.TemplateDic!, TemplateType.Clean, config.CleanTemplate!);
+        string validator = PublicParams.GetTemplateFilePath(config.TemplateDic!, TemplateType.Verification, config.VerificationTemplate!);
+        string loader = PublicParams.GetTemplateFilePath(TemplateType.Communicator, "TGW");
+        foreach (var path in new[] { templatePath, clean, validator, loader })
+        {
+            Check(File.Exists(path), "missing shipped asset " + path);
+            Console.WriteLine("Shipped asset: " + Path.GetFullPath(path));
+        }
+        Console.WriteLine("Resolved app config path (not written by headless fixture): " +
+                          Path.GetFullPath(PublicParams.ConfigPath_LoadModel));
+        string job = "发布 验证 " + Guid.NewGuid().ToString("N");
+        string jobDir = PublicParams.GetDicName(job);
+        Directory.CreateDirectory(jobDir);
+        const string first = "駅はどこですか？\n北口です。";
+        const string second = "橋を渡ってください。";
+        var task = new TranslationTask
+        {
+            DicName = job, FileName = "译文.srt", TranslateType = TranslateDataType.Srt,
+            TemplateConfigParams = config, PreserveSrtIds = true, StructuredSrt = true
+        };
+        try
+        {
+            Console.WriteLine("Task path: " + Path.GetFullPath(jobDir));
+            string input = Path.Combine(jobDir, "输入.srt");
+            File.WriteAllText(input,
+                "7\n00:00:01,000 --> 00:00:03,000\n" + first +
+                "\n\n19\n00:00:04,250 --> 00:00:06,000\n" + second + "\n");
+            var source = SrtPersister.Load(input);
+            Check(source.Count == 2, "real SRT import");
+            SrtPersister.Save(source, FileFor(task, GenerateFileType.Source));
+            JsonPersister.Save(new ConfigSave_Translate
+            {
+                FileName = task.FileName, TemplateConfig = templateName,
+                TranslateType = task.TranslateType, PreserveSrtIds = true, StructuredSrt = true
+            }, FileFor(task, GenerateFileType.Config));
+
+            var worker = new SrtTranslator(task);
+            Check(!worker.Verification(first, "", out _) && !worker.Verification(first, first, out _),
+                "published validator rejects empty and unchanged source");
+            using var replies = new BodyHandler(
+                """{"cue_id":7,"lines":[{"line":1,"text":"駅はどこですか？"},{"line":2,"text":"北口です。"}]}""",
+                """{"cue_id":7,"lines":[{"line":1,"text":"车站在哪里？"},{"line":2,"text":"在北口。"}]}""",
+                """{"cue_id":19,"lines":[{"line":1,"text":"请过桥。"}]}""");
+            using var api = new OpenAICommunicator("http://127.0.0.1:9999", null, "mock", null, replies);
+            RunHttpWorker(worker, api, pauseExpected: false);
+            Check(task.State == TaskState.Completed, "worker completes and exports");
+            Check(replies.Bodies.Count == 3, "unchanged first response triggers exactly one retry");
+            Check(replies.Bodies.All(body => (string?)body["response_format"]?["type"] == "json_schema"),
+                "structured payload sent");
+            Check(replies.Bodies.Select(b => b["temperature"]!.Value<double>()).SequenceEqual(
+                new[] { config.TranslatePrams_FirstSingle.Temperature, config.TranslatePrams_Retry.Temperature,
+                        config.TranslatePrams_FirstSingle.Temperature }), "actual retry uses shipped retry parameters");
+
+            var saved = JsonPersister.Load<ConfigSave_Translate>(FileFor(task, GenerateFileType.Config));
+            Check(saved.PreserveSrtIds && saved.StructuredSrt && saved.TemplateConfig == templateName,
+                "reopen saved task configuration");
+            var data = new SrtTranslateData(job, saved.FileName);
+            Check(data.Dic_Cleaned!.Keys.SequenceEqual(new[] { 7, 19 }) &&
+                data.Dic_Cleaned[7].Text == first && data.Dic_Cleaned[19].Text == second,
+                "shipped cleanup preserves subtitle cues and newlines");
+            Check(data.Dic_Successful!.Count == 2 && data.Dic_Failed!.Count == 0, "reopened task has both verified cues");
+            var exported = SrtPersister.Load(FileFor(task, GenerateFileType.Merged));
+            Check(exported.Keys.SequenceEqual(new[] { 7, 19 }) &&
+                exported[7].Text == "车站在哪里？\n在北口。" && exported[19].Text == "请过桥。" &&
+                exported.All(pair => pair.Value.Time == source[pair.Key].Time), "export keeps timestamps and line boundaries");
+            var reopened = SrtWorkbenchSnapshot.ReadSaved(job, saved.FileName, true, true);
+            Check(reopened.VerifiedCount == 2 && reopened.FailedCount == 0 && reopened.Exported,
+                "workbench reads saved output");
+            Console.WriteLine("Published template smoke passed: actual cleanup and validator, retry, export and reopen.");
+        }
+        finally { Directory.Delete(jobDir, recursive: true); }
+    }
+
     internal static void Run()
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
